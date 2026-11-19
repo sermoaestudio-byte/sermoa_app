@@ -117,6 +117,11 @@ export interface Profile {
   credits_balance: number;
   debt_amount: number;
   preferred_branch_id?: string;
+  // WhatsApp Notification Consent
+  whatsapp_notifications_enabled?: boolean;
+  whatsapp_consent_at?: string;
+  whatsapp_prompted_at?: string;
+  whatsapp_revoked_at?: string;
   created_at: string;
   updated_at: string;
   // Extras para profesores

@@ -33,6 +33,7 @@ import { StudentRoutinesTab } from './StudentRoutinesTab';
 import { StudentPaymentsTab } from './StudentPaymentsTab';
 import { StudentCheckinModal } from '../checkin/StudentCheckinModal';
 import { BuyPackModal } from '../payments/BuyPackModal';
+import { StudentWhatsAppConsentModal } from './StudentWhatsAppConsentModal';
 import { useConfirm } from '../../contexts/ConfirmContext';
 import { ClassSchedule } from '../../types';
 import { Dumbbell } from 'lucide-react';
@@ -58,6 +59,7 @@ export const StudentPortalView: React.FC<StudentPortalViewProps> = ({ onNavigate
     expireWaitlistEntry,
     getEnrichedClasses,
     logout,
+    updateWhatsAppConsent,
   } = useStudioStore();
   const { confirm } = useConfirm();
 
@@ -151,6 +153,42 @@ export const StudentPortalView: React.FC<StudentPortalViewProps> = ({ onNavigate
   const students = profiles.filter((p) => p.role === 'client');
   // Usamos el estudiante emulado (si es estudiante), o el que esté seleccionado, o currentUser si es estudiante
   const currentStudent = profiles.find((p) => p.id === currentStudentId && p.role === 'client') || (currentUser?.role === 'client' ? currentUser : null);
+
+  // Modal de autorización de WhatsApp (Alumnos existentes - una sola vez)
+  const [isWhatsAppModalDismissedSession, setIsWhatsAppModalDismissedSession] = useState(false);
+
+  // Se muestra si el alumno no ha sido consultado (whatsapp_prompted_at no definido) y no descartó temporalmente en la sesión
+  const shouldShowWhatsAppModal = Boolean(
+    currentStudent &&
+    currentStudent.role === 'client' &&
+    !currentStudent.whatsapp_prompted_at &&
+    !isWhatsAppModalDismissedSession &&
+    !sessionStorage.getItem(`wa_modal_dismissed_${currentStudent.id}`)
+  );
+
+  const handleAcceptWhatsApp = async () => {
+    if (!currentStudent) return;
+    const res = await updateWhatsAppConsent(true, 'accept');
+    if (!res.success) {
+      alert(res.message || 'No se pudo guardar tu autorización en el servidor. Intenta nuevamente.');
+    }
+  };
+
+  const handleDismissWhatsApp = async () => {
+    if (!currentStudent) return;
+    const res = await updateWhatsAppConsent(false, 'dismiss');
+    if (!res.success) {
+      alert(res.message || 'No se pudo registrar tu elección en el servidor. Intenta nuevamente.');
+    }
+  };
+
+  const handleCloseWhatsAppModal = () => {
+    if (!currentStudent) return;
+    // Cierre neutral ("X"): NO asume consentimiento en la base de datos,
+    // solo pospone el cartel en esta sesión para no entorpecer la navegación.
+    sessionStorage.setItem(`wa_modal_dismissed_${currentStudent.id}`, 'true');
+    setIsWhatsAppModalDismissedSession(true);
+  };
 
   // Expiration Checker for Waitlist
   useEffect(() => {
@@ -1142,6 +1180,17 @@ export const StudentPortalView: React.FC<StudentPortalViewProps> = ({ onNavigate
             setIsBuyPackOpen(false);
             setActiveTab('schedule');
           }}
+        />
+      )}
+
+      {/* Modal de Autorización de Notificaciones por WhatsApp (Alumnos Existentes) */}
+      {currentStudent && (
+        <StudentWhatsAppConsentModal
+          isOpen={shouldShowWhatsAppModal}
+          student={currentStudent}
+          onAccept={handleAcceptWhatsApp}
+          onDismiss={handleDismissWhatsApp}
+          onClose={handleCloseWhatsAppModal}
         />
       )}
 

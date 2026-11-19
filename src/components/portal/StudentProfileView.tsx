@@ -43,8 +43,35 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
   onGoToPayments,
   onOpenBuyPack,
 }) => {
-  const { updateStudent, logout } = useStudioStore();
+  const { updateStudent, logout, updateWhatsAppConsent } = useStudioStore();
   const { confirm } = useConfirm();
+  const [isUpdatingWhatsApp, setIsUpdatingWhatsApp] = useState(false);
+
+  const handleToggleWhatsAppConsent = async () => {
+    const isCurrentlyEnabled = !!student.whatsapp_notifications_enabled;
+    const isConfirmed = await confirm(
+      isCurrentlyEnabled
+        ? '¿Deseas pausar las notificaciones automáticas por WhatsApp sobre tus pagos, créditos y vencimientos?'
+        : '¿Deseas activar las notificaciones por WhatsApp para recibir avisos de pagos aprobados, saldo de clases y vencimientos?',
+      {
+        title: isCurrentlyEnabled ? 'Pausar Notificaciones' : 'Activar Notificaciones',
+        confirmText: isCurrentlyEnabled ? 'Pausar' : 'Activar',
+        type: isCurrentlyEnabled ? 'warning' : 'info',
+      }
+    );
+
+    if (isConfirmed) {
+      setIsUpdatingWhatsApp(true);
+      try {
+        const res = await updateWhatsAppConsent(!isCurrentlyEnabled, 'toggle');
+        if (!res.success) {
+          alert(res.message || 'No se pudo actualizar tu preferencia en el servidor. Intenta nuevamente.');
+        }
+      } finally {
+        setIsUpdatingWhatsApp(false);
+      }
+    }
+  };
 
   const handleLogout = async () => {
     const isConfirmed = await confirm('¿Deseas cerrar tu sesión?', {
@@ -295,6 +322,32 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
             >
               <Navigation className="w-4 h-4 text-[#B74E2A]" />
               <span>Check-in GPS</span>
+            </button>
+          </div>
+
+          {/* Opción discreta de notificaciones por WhatsApp */}
+          <div className="mt-4 pt-3.5 border-t border-[#E8D5B5]/60 flex items-center justify-between text-xs">
+            <div className="flex items-center space-x-2">
+              <span
+                className={`w-2 h-2 rounded-full ${
+                  student.whatsapp_notifications_enabled ? 'bg-emerald-500 ring-3 ring-emerald-100' : 'bg-slate-300'
+                }`}
+              />
+              <span className="text-[11px] font-bold text-[#44261B]">
+                WhatsApp:{' '}
+                <span className={student.whatsapp_notifications_enabled ? 'text-emerald-700' : 'text-slate-500'}>
+                  {student.whatsapp_notifications_enabled ? 'Alertas activas' : 'Alertas desactivadas'}
+                </span>
+              </span>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleToggleWhatsAppConsent}
+              disabled={isUpdatingWhatsApp}
+              className="text-[11px] font-bold text-[#5E612B] hover:text-[#44261B] underline transition-colors cursor-pointer disabled:opacity-50"
+            >
+              {isUpdatingWhatsApp ? 'Guardando...' : (student.whatsapp_notifications_enabled ? 'Pausar avisos' : 'Activar avisos')}
             </button>
           </div>
         </div>

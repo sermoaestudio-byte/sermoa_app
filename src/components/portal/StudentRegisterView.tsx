@@ -40,6 +40,9 @@ export const StudentRegisterView: React.FC<StudentRegisterViewProps> = ({ onGoTo
   const [emergencyName, setEmergencyName] = useState('');
   const [emergencyPhone, setEmergencyPhone] = useState('');
 
+  // Notificaciones por WhatsApp (Consentimiento visual en preparación)
+  const [wantsWhatsAppNotifications, setWantsWhatsAppNotifications] = useState(false);
+
   // Pack seleccionado para inscripción
   const [selectedPackId, setSelectedPackId] = useState<string>(activePacks[0]?.id || '');
 
@@ -84,6 +87,7 @@ export const StudentRegisterView: React.FC<StudentRegisterViewProps> = ({ onGoTo
           emergency_contact_phone: emergencyPhone,
           medical_notes: medicalNotes,
           has_medical_certificate: hasMedicalCertificate,
+          whatsapp_notifications_enabled: wantsWhatsAppNotifications,
           medical_declaration: {
             has_injuries: hasInjuries,
             injuries_detail: injuriesDetail,
@@ -284,6 +288,31 @@ export const StudentRegisterView: React.FC<StudentRegisterViewProps> = ({ onGoTo
                 className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-800 focus:ring-2 focus:ring-[#5E612B] focus:outline-none"
               />
             </div>
+          </div>
+
+          {/* Consentimiento para Notificaciones por WhatsApp (Opcional - En Preparación) */}
+          <div className="p-3.5 bg-[#FAF8F5] border border-[#E8D5B5]/90 rounded-2xl">
+            <label className="flex items-start gap-2.5 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={wantsWhatsAppNotifications}
+                onChange={(e) => setWantsWhatsAppNotifications(e.target.checked)}
+                className="mt-0.5 w-4 h-4 rounded border-slate-300 text-[#5E612B] focus:ring-[#5E612B] accent-[#5E612B] cursor-pointer shrink-0"
+              />
+              <div className="flex-1 min-w-0">
+                <span className="text-xs text-slate-700 font-medium leading-relaxed block">
+                  Quiero recibir por WhatsApp avisos sobre mis pagos, clases disponibles y vencimientos de packs.
+                </span>
+                <div className="mt-1.5 flex items-center gap-1.5 flex-wrap">
+                  <span className="text-[11px] text-[#5E612B] font-semibold">
+                    Avisos automáticos de tus clases, pagos y vencimientos
+                  </span>
+                  <span className="text-[10px] text-slate-500">
+                    • Opcional (puedes cambiarlo luego desde tu perfil)
+                  </span>
+                </div>
+              </div>
+            </label>
           </div>
 
           <div>

@@ -1069,6 +1069,9 @@ export function useStudioStore() {
       credits_balance: newStudentData.credits_balance ?? 0,
       debt_amount: newStudentData.debt_amount ?? 0,
       preferred_branch_id: newStudentData.preferred_branch_id || state.branches[0]?.id,
+      whatsapp_notifications_enabled: !!newStudentData.whatsapp_notifications_enabled,
+      whatsapp_consent_at: newStudentData.whatsapp_notifications_enabled ? new Date().toISOString() : undefined,
+      whatsapp_prompted_at: new Date().toISOString(),
       created_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
     };
@@ -1093,6 +1096,9 @@ export function useStudioStore() {
         has_medical_certificate: newStudent.has_medical_certificate,
         credits_balance: newStudent.credits_balance,
         debt_amount: newStudent.debt_amount,
+        whatsapp_notifications_enabled: newStudent.whatsapp_notifications_enabled,
+        whatsapp_consent_at: newStudent.whatsapp_consent_at || null,
+        whatsapp_prompted_at: newStudent.whatsapp_prompted_at || null,
         created_at: newStudent.created_at,
         updated_at: newStudent.updated_at,
       };
@@ -1241,6 +1247,138 @@ export function useStudioStore() {
         }
       });
     }
+  };
+
+  /**
+   * Actualiza el consentimiento de notificaciones por WhatsApp de forma segura.
+   * Espera la confirmación real de Supabase antes de reflejar el cambio en la interfaz.
+   * Si Supabase devuelve un error o rechaza la llamada, mantiene el estado intacto.
+   */
+  const updateWhatsAppConsent = async (
+    enabled: boolean,
+    action: 'accept' | 'dismiss' | 'toggle' = 'accept'
+  ): Promise<{ success: boolean; message?: string }> => {
+    const student = state.profiles.find(
+      (p: Profile) => p.id === state.currentStudentId && p.role === 'client'
+    ) || (state.currentUser?.role === 'client' ? state.currentUser : null);
+
+    if (!student) {
+      return { success: false, message: 'Perfil de alumno no encontrado en la sesión actual.' };
+    }
+
+    // 1. Si Supabase está configurado, invocamos la RPC y esperamos su respuesta real
+    if (isSupabaseConfigured) {
+      try {
+        const { data, error } = await supabase.rpc('update_my_whatsapp_consent', {
+          p_enabled: enabled,
+          p_action: action,
+        });
+
+        if (error) {
+          console.error('❌ Error de Supabase al actualizar consentimiento de WhatsApp:', error);
+          return {
+            success: false,
+            message: error.message || 'No se pudo guardar la autorización en el servidor. Intenta nuevamente.',
+          };
+        }
+
+        if (!data || data.success !== true) {
+          console.error('❌ La base de datos rechazó la actualización de WhatsApp:', data);
+          return {
+            success: false,
+            message: data?.message || 'La base de datos rechazó la solicitud de autorización.',
+          };
+        }
+
+        // 2. Solo al confirmar éxito en Supabase se actualiza el estado local
+        const confirmedConsentAt = data.consent_at || student.whatsapp_consent_at;
+        const confirmedPromptedAt = data.prompted_at || student.whatsapp_prompted_at || new Date().toISOString();
+        const confirmedRevokedAt = data.revoked_at || undefined;
+        const now = new Date().toISOString();
+
+        setState((prev: any) => ({
+          ...prev,
+          profiles: prev.profiles.map((p: Profile) =>
+            p.id === student.id
+              ? {
+                  ...p,
+                  whatsapp_notifications_enabled: enabled,
+                  whatsapp_consent_at: confirmedConsentAt,
+                  whatsapp_prompted_at: confirmedPromptedAt,
+                  whatsapp_revoked_at: confirmedRevokedAt,
+                  updated_at: now,
+                }
+              : p
+          ),
+          currentUser:
+            prev.currentUser?.id === student.id
+              ? {
+                  ...prev.currentUser,
+                  whatsapp_notifications_enabled: enabled,
+                  whatsapp_consent_at: confirmedConsentAt,
+                  whatsapp_prompted_at: confirmedPromptedAt,
+                  whatsapp_revoked_at: confirmedRevokedAt,
+                  updated_at: now,
+                }
+              : prev.currentUser,
+        }));
+
+        console.log('✅ Autorización de WhatsApp guardada exitosamente en Supabase:', data);
+        return { success: true };
+      } catch (err: any) {
+        console.error('❌ Excepción al comunicarse con Supabase para consentimiento:', err);
+        return {
+          success: false,
+          message: err?.message || 'Error de conexión al intentar guardar la autorización.',
+        };
+      }
+    }
+
+    // Si Supabase no está configurado (modo demo offline sin backend)
+    const now = new Date().toISOString();
+    let newConsentAt = student.whatsapp_consent_at;
+    let newRevokedAt = student.whatsapp_revoked_at;
+    let newPromptedAt = student.whatsapp_prompted_at;
+
+    if (enabled) {
+      if (!student.whatsapp_notifications_enabled) newConsentAt = now;
+      newRevokedAt = undefined;
+    } else {
+      if (student.whatsapp_notifications_enabled) newRevokedAt = now;
+    }
+
+    if (action === 'accept' || action === 'dismiss') {
+      newPromptedAt = newPromptedAt || now;
+    }
+
+    setState((prev: any) => ({
+      ...prev,
+      profiles: prev.profiles.map((p: Profile) =>
+        p.id === student.id
+          ? {
+              ...p,
+              whatsapp_notifications_enabled: enabled,
+              whatsapp_consent_at: newConsentAt,
+              whatsapp_prompted_at: newPromptedAt,
+              whatsapp_revoked_at: newRevokedAt,
+              updated_at: now,
+            }
+          : p
+      ),
+      currentUser:
+        prev.currentUser?.id === student.id
+          ? {
+              ...prev.currentUser,
+              whatsapp_notifications_enabled: enabled,
+              whatsapp_consent_at: newConsentAt,
+              whatsapp_prompted_at: newPromptedAt,
+              whatsapp_revoked_at: newRevokedAt,
+              updated_at: now,
+            }
+          : prev.currentUser,
+    }));
+
+    return { success: true };
   };
 
   const addInstructor = (staffData: {
@@ -2633,6 +2771,7 @@ export function useStudioStore() {
     rejectStudentRegistration,
     updateStudent,
     deleteStudent,
+    updateWhatsAppConsent,
     addInstructor,
     updateInstructor,
     deleteInstructor,
