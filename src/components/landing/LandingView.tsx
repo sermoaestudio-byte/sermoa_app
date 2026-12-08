@@ -163,12 +163,6 @@ export const LandingView: React.FC<LandingViewProps> = ({ onNavigate }) => {
               Nosotros
             </a>
             <a
-              href="#disciplinas"
-              className={`transition-colors hover:text-[#475B44] ${activeSection === 'disciplinas' ? 'text-[#475B44] font-semibold' : ''}`}
-            >
-              Disciplinas
-            </a>
-            <a
               href="#beneficios"
               className={`transition-colors hover:text-[#475B44] ${activeSection === 'beneficios' ? 'text-[#475B44] font-semibold' : ''}`}
             >
@@ -510,16 +504,13 @@ export const LandingView: React.FC<LandingViewProps> = ({ onNavigate }) => {
 
               <div className="flex gap-3">
                 <a
-                  href="#"
+                  href="https://www.instagram.com/sermoapilates?gwpx=MXZyaXkzd2d6dHhiMg=="
+                  target="_blank"
+                  rel="noopener noreferrer"
                   className="w-9 h-9 rounded-full bg-stone-800/80 flex items-center justify-center hover:bg-[#475B44] text-stone-300 hover:text-white transition-colors"
+                  title="Instagram Sermoa Pilates"
                 >
                   <Instagram className="w-4 h-4" />
-                </a>
-                <a
-                  href="#"
-                  className="w-9 h-9 rounded-full bg-stone-800/80 flex items-center justify-center hover:bg-[#475B44] text-stone-300 hover:text-white transition-colors"
-                >
-                  <Facebook className="w-4 h-4" />
                 </a>
               </div>
             </div>
@@ -534,7 +525,14 @@ export const LandingView: React.FC<LandingViewProps> = ({ onNavigate }) => {
                 </li>
                 <li className="flex items-center gap-3">
                   <Phone className="w-4 h-4 text-[#758E72] shrink-0" />
-                  <span>Atención por WhatsApp y recepción</span>
+                  <a
+                    href="https://wa.me/5493512122873"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="hover:text-stone-200 transition-colors"
+                  >
+                    +54 9 3512 12-2873
+                  </a>
                 </li>
                 <li className="flex items-center gap-3">
                   <Mail className="w-4 h-4 text-[#758E72] shrink-0" />

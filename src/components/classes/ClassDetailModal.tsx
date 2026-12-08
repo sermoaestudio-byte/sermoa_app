@@ -18,7 +18,7 @@ import { ClassSchedule, Profile, Booking, WaitlistEntry } from '../../types';
 import { useStudioStore } from '../../store/studioStore';
 import { openWhatsApp, formatWhatsAppTemplate } from '../../utils/whatsapp';
 import { getBookingLink } from '../../utils/links';
-import { toISODateString } from '../../utils/date';
+import { toISODateString, getTodayArgentinaISO, getDayOfWeekFromISODate } from '../../utils/date';
 import { useConfirm } from '../../contexts/ConfirmContext';
 
 interface ClassDetailModalProps {
@@ -43,7 +43,14 @@ export const ClassDetailModal: React.FC<ClassDetailModalProps> = ({ classItem, s
     updateClassesBatch,
     getEnrichedClasses,
     classes: allClasses,
+    currentRole,
+    currentUser,
   } = useStudioStore();
+
+  const isInstructor = currentRole === 'instructor';
+  const activeInstructor = isInstructor && currentUser?.role === 'instructor' ? currentUser : null;
+  const activeInstructorId = activeInstructor?.id || '';
+  const activeStudioId = activeInstructor?.studio_id || '';
 
   const currentClass = getEnrichedClasses().find(c => c.id === classItem?.id) || classItem;
   const { confirm } = useConfirm();
@@ -53,7 +60,16 @@ export const ClassDetailModal: React.FC<ClassDetailModalProps> = ({ classItem, s
   const [isEditingInstructor, setIsEditingInstructor] = useState(false);
   const [selectedInstructorId, setSelectedInstructorId] = useState(currentClass?.instructor_id || '');
   
-  const targetDate = selectedDate || toISODateString(new Date());
+  const targetDate = selectedDate || (isInstructor ? getTodayArgentinaISO() : toISODateString(new Date()));
+
+  const isOwnedClass =
+    !isInstructor ||
+    Boolean(
+      activeInstructorId &&
+        currentClass &&
+        currentClass.instructor_id === activeInstructorId &&
+        (!activeStudioId || currentClass.studio_id === activeStudioId)
+    );
 
   const [isEditingClass, setIsEditingClass] = useState(false);
   const [editData, setEditData] = useState({
@@ -65,6 +81,8 @@ export const ClassDetailModal: React.FC<ClassDetailModalProps> = ({ classItem, s
   });
 
   const handleSaveEdit = async () => {
+    if (!currentClass || !isOwnedClass) return;
+
     const isSeries = await confirm(
       "¿Deseas aplicar estos cambios a todas las clases idénticas futuras de esta serie?",
       {
@@ -77,9 +95,16 @@ export const ClassDetailModal: React.FC<ClassDetailModalProps> = ({ classItem, s
     
     let finalEditData: any = { ...editData };
     if (finalEditData.date) {
-      const [y, m, d] = finalEditData.date.split('-').map(Number);
-      const dateObj = new Date(y, m - 1, d);
-      finalEditData.day_of_week = dateObj.getDay();
+      if (isInstructor) {
+        finalEditData.day_of_week = getDayOfWeekFromISODate(finalEditData.date);
+        if (currentClass.is_recurring) {
+          delete finalEditData.date;
+        }
+      } else {
+        const [y, m, d] = finalEditData.date.split('-').map(Number);
+        const dateObj = new Date(y, m - 1, d);
+        finalEditData.day_of_week = dateObj.getDay();
+      }
     }
 
     if (isSeries) {
@@ -90,23 +115,46 @@ export const ClassDetailModal: React.FC<ClassDetailModalProps> = ({ classItem, s
         c.day_of_week === currentClass.day_of_week &&
         c.start_time === currentClass.start_time &&
         c.title === currentClass.title &&
-        (c.date ? c.date >= targetDateStr : true) // Sólo clases iguales futuras
+        (c.date ? c.date >= targetDateStr : true) && // Sólo clases iguales futuras
+        (!isInstructor ||
+          (!c.is_cancelled &&
+            c.is_active !== false &&
+            c.instructor_id === activeInstructorId &&
+            (!activeStudioId || c.studio_id === activeStudioId)))
       );
-      updateClassesBatch(similarClasses.map(c => c.id), finalEditData);
+      if (similarClasses.length > 0) {
+        updateClassesBatch(similarClasses.map(c => c.id), finalEditData);
+      }
     } else {
       updateClass(currentClass.id, finalEditData);
     }
     setIsEditingClass(false);
   };
 
-  if (!currentClass) return null;
+  if (!currentClass || !isOwnedClass) return null;
 
-  const classBookings = bookings.filter(
-    (b: Booking) => b.class_id === currentClass.id && b.status === 'confirmed' && (b.booking_date === targetDate || !b.booking_date)
-  );
-  const classWaitlist = waitlist
-    .filter((w: WaitlistEntry) => w.class_id === currentClass.id && (w.status === 'waiting' || w.status === 'pending_confirmation') && (w.request_date === targetDate || !w.request_date))
-    .sort((a, b) => a.position - b.position);
+  const classBookings = isInstructor
+    ? bookings.filter(
+        (b: Booking) =>
+          b.class_id === currentClass.id &&
+          (b.status === 'confirmed' || b.status === 'attended') &&
+          b.booking_date?.split('T')[0] === targetDate
+      )
+    : bookings.filter(
+        (b: Booking) => b.class_id === currentClass.id && b.status === 'confirmed' && (b.booking_date === targetDate || !b.booking_date)
+      );
+  const classWaitlist = isInstructor
+    ? waitlist
+        .filter(
+          (w: WaitlistEntry) =>
+            w.class_id === currentClass.id &&
+            (w.status === 'waiting' || w.status === 'pending_confirmation') &&
+            w.request_date?.split('T')[0] === targetDate
+        )
+        .sort((a, b) => a.position - b.position)
+    : waitlist
+        .filter((w: WaitlistEntry) => w.class_id === currentClass.id && (w.status === 'waiting' || w.status === 'pending_confirmation') && (w.request_date === targetDate || !w.request_date))
+        .sort((a, b) => a.position - b.position);
 
   const availableStudents = profiles.filter(
     (p: Profile) =>
@@ -167,7 +215,7 @@ export const ClassDetailModal: React.FC<ClassDetailModalProps> = ({ classItem, s
                 <span>{currentClass.branch?.name} ({currentClass.room?.name})</span>
               </span>
               <span>•</span>
-              {isEditingInstructor ? (
+              {!isInstructor && isEditingInstructor ? (
                 <div className="flex items-center space-x-2">
                   <span className="font-bold text-slate-700">Prof:</span>
                   <select
@@ -187,6 +235,10 @@ export const ClassDetailModal: React.FC<ClassDetailModalProps> = ({ classItem, s
                     ))}
                   </select>
                 </div>
+              ) : isInstructor ? (
+                <span className="font-bold text-slate-700">
+                  Prof: {currentClass.instructor?.first_name} {currentClass.instructor?.last_name}
+                </span>
               ) : (
                 <span 
                   className="font-bold text-slate-700 cursor-pointer hover:text-brand-600 transition-colors"
@@ -369,15 +421,6 @@ export const ClassDetailModal: React.FC<ClassDetailModalProps> = ({ classItem, s
                       </div>
 
                       <div className="flex items-center space-x-1.5">
-                        {/* WhatsApp reminder button */}
-                        <button
-                          onClick={() => handleNotifyStudent(student)}
-                          className="p-1.5 text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors"
-                          title="Enviar recordatorio por WhatsApp"
-                        >
-                          <MessageCircle className="w-4 h-4" />
-                        </button>
-
                         {/* Cancel booking */}
                         <button
                           onClick={async () => {

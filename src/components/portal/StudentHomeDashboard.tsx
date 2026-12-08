@@ -21,6 +21,12 @@ import {
 import { Profile, Studio, Booking, ClassSchedule } from '../../types';
 import { useStudioStore } from '../../store/studioStore';
 import { ConfirmDialog } from '../common/ConfirmDialog';
+import {
+  formatToDMY,
+  getBookingStartTimestampAR,
+  isBookingUpcomingAR,
+  canCancelBookingAR,
+} from '../../utils/date';
 
 interface StudentHomeDashboardProps {
   student: Profile;
@@ -57,10 +63,23 @@ export const StudentHomeDashboard: React.FC<StudentHomeDashboardProps> = ({
   const isUnlimited = student.credits_balance === 999;
   const isUpToDate = (student.debt_amount ?? 0) <= 0;
 
-  // Filtrar reservas confirmadas del alumno ordenadas por fecha
+  const nowMs = Date.now();
+  const cancellationWindowHours = studio?.cancellation_window_hours ?? 2;
+
+  // Filtrar únicamente reservas confirmadas cuyo horario de inicio aún no llegó (hora Argentina), ordenadas de la más próxima a la más lejana
   const myBookings = bookings
-    .filter((b: Booking) => b.student_id === student.id && b.status === 'confirmed')
-    .sort((a, b) => (a.booking_date > b.booking_date ? 1 : -1));
+    .filter((b: Booking) => {
+      if (b.student_id !== student.id) return false;
+      const cls = classes.find((c: ClassSchedule) => c.id === b.class_id);
+      return isBookingUpcomingAR(b, cls?.start_time, nowMs);
+    })
+    .sort((a, b) => {
+      const clsA = classes.find((c: ClassSchedule) => c.id === a.class_id);
+      const clsB = classes.find((c: ClassSchedule) => c.id === b.class_id);
+      const tsA = getBookingStartTimestampAR(a.booking_date, a.start_time || clsA?.start_time) ?? 0;
+      const tsB = getBookingStartTimestampAR(b.booking_date, b.start_time || clsB?.start_time) ?? 0;
+      return tsA - tsB;
+    });
 
   // Próxima clase principal y siguientes
   const nextBooking = myBookings[0] || null;
@@ -90,7 +109,7 @@ export const StudentHomeDashboard: React.FC<StudentHomeDashboardProps> = ({
           <span className="text-[11px] font-bold uppercase tracking-wider text-[#5E612B] block">
             Bienvenido a Sermoa
           </span>
-          <h1 className="text-xl sm:text-2xl font-serif font-black text-[#44261B] tracking-tight mt-0.5">
+          <h1 className="text-xl sm:text-2xl font-sans font-extrabold text-[#44261B] tracking-tight mt-0.5">
             ¡Hola, {student.first_name}!
           </h1>
           <p className="text-xs text-[#A68D74] mt-0.5 leading-relaxed">
@@ -123,12 +142,12 @@ export const StudentHomeDashboard: React.FC<StudentHomeDashboardProps> = ({
               background: 'linear-gradient(135deg, #44261B 0%, #5E612B 40%, #545D31 70%, #C18749 100%)',
             }}
           >
-            {/* Silueta Pilates sutil */}
-            <img
-              src="/pilates-silhouette.png"
-              alt=""
-              className="absolute -right-4 -bottom-6 w-36 h-36 opacity-15 pointer-events-none select-none invert"
-            />
+              {/* Silueta Pilates sutil (con fondo transparente real) */}
+              <img
+                src="/pilates-silhouette.png"
+                alt=""
+                className="absolute -right-4 -bottom-6 w-36 h-36 opacity-20 pointer-events-none select-none invert"
+              />
 
             <div className="relative z-10 flex items-start justify-between">
               <div>
@@ -200,17 +219,11 @@ export const StudentHomeDashboard: React.FC<StudentHomeDashboardProps> = ({
                 </div>
               </div>
 
-              <button
-                type="button"
-                onClick={onGoToProfile}
-                className="text-xs font-bold text-[#5E612B] hover:text-[#44261B] flex items-center gap-1 transition-colors ml-auto cursor-pointer"
-              >
-                <span>Ver Mi Perfil</span>
-                <ChevronRight className="w-4 h-4" />
-              </button>
+              {/* Botón 'Ver Mi Perfil' eliminado según lo solicitado */}
             </div>
 
-            {/* Quick Credential Action Buttons */}
+            {/* Quick Credential Action Buttons (Oculto temporalmente) */}
+            {/*
             <div className="mt-3.5 grid grid-cols-2 gap-2.5">
               <button
                 type="button"
@@ -230,6 +243,7 @@ export const StudentHomeDashboard: React.FC<StudentHomeDashboardProps> = ({
                 <span>Check-in GPS</span>
               </button>
             </div>
+            */}
           </div>
         </section>
 
@@ -278,7 +292,7 @@ export const StudentHomeDashboard: React.FC<StudentHomeDashboardProps> = ({
                     </div>
                     <div className="flex items-center gap-1.5">
                       <Calendar className="w-4 h-4 text-[#C18749]" />
-                      <span>{nextBooking.booking_date}</span>
+                      <span>{formatToDMY(nextBooking.booking_date)}</span>
                     </div>
                   </div>
 
@@ -291,12 +305,18 @@ export const StudentHomeDashboard: React.FC<StudentHomeDashboardProps> = ({
                 </div>
 
                 <div className="flex sm:flex-col gap-2 shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-[#E8D5B5]/60">
-                  <button
-                    onClick={() => setBookingToCancel(nextBooking.id)}
-                    className="w-full px-3 py-1.5 text-xs font-semibold text-[#CB563C] hover:bg-rose-50 border border-rose-200 rounded-xl transition-colors cursor-pointer text-center"
-                  >
-                    Cancelar turno
-                  </button>
+                  {canCancelBookingAR(nextBooking, nextClass?.start_time, cancellationWindowHours, nowMs) ? (
+                    <button
+                      onClick={() => setBookingToCancel(nextBooking.id)}
+                      className="w-full px-3 py-1.5 text-xs font-semibold text-[#CB563C] hover:bg-rose-50 border border-rose-200 rounded-xl transition-colors cursor-pointer text-center"
+                    >
+                      Cancelar turno
+                    </button>
+                  ) : (
+                    <span className="w-full px-3 py-1.5 rounded-xl bg-white border border-[#E8D5B5] text-[11px] font-bold text-[#A68D74] text-center">
+                      Plazo de cancelación cerrado
+                    </span>
+                  )}
                 </div>
               </div>
             ) : (
@@ -334,25 +354,32 @@ export const StudentHomeDashboard: React.FC<StudentHomeDashboardProps> = ({
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   {otherUpcoming.map((item) => {
                     const cls = classes.find((c: ClassSchedule) => c.id === item.class_id);
+                    const canCancelItem = canCancelBookingAR(item, cls?.start_time, cancellationWindowHours, nowMs);
                     return (
                       <div
                         key={item.id}
-                        className="p-2.5 bg-[#FAF8F5]/80 rounded-xl border border-[#E8D5B5] flex items-center justify-between text-xs"
+                        className="p-2.5 bg-[#FAF8F5]/80 rounded-xl border border-[#E8D5B5] flex items-center justify-between text-xs gap-2"
                       >
                         <div className="truncate pr-2">
                           <span className="font-bold text-[#44261B] block truncate">
                             {cls?.title || 'Pilates Reformer'}
                           </span>
                           <span className="text-[11px] text-[#A68D74]">
-                            {item.booking_date} • {cls?.start_time} hs
+                            {formatToDMY(item.booking_date)} • {cls?.start_time} hs
                           </span>
                         </div>
-                        <button
-                          onClick={() => setBookingToCancel(item.id)}
-                          className="text-[10px] text-[#CB563C] hover:underline shrink-0"
-                        >
-                          Cancelar
-                        </button>
+                        {canCancelItem ? (
+                          <button
+                            onClick={() => setBookingToCancel(item.id)}
+                            className="text-[10px] text-[#CB563C] hover:underline shrink-0 cursor-pointer"
+                          >
+                            Cancelar
+                          </button>
+                        ) : (
+                          <span className="text-[10px] font-semibold text-[#A68D74] shrink-0">
+                            Plazo cerrado
+                          </span>
+                        )}
                       </div>
                     );
                   })}
@@ -461,31 +488,8 @@ export const StudentHomeDashboard: React.FC<StudentHomeDashboardProps> = ({
           </section>
 
           {/* ------------------------------------------------------------ */}
-          {/* C. MI RUTINA DE ENTRENAMIENTO                                */}
+          {/* C. MI RUTINA DE ENTRENAMIENTO (Eliminado)                   */}
           {/* ------------------------------------------------------------ */}
-          <div className="bg-white rounded-3xl p-4 sm:p-5 border border-[#E8D5B5] shadow-xs flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="w-10 h-10 rounded-2xl bg-[#eaede7] text-[#5E612B] flex items-center justify-center shrink-0">
-                <Dumbbell className="w-5 h-5 text-[#5E612B]" />
-              </div>
-              <div className="min-w-0">
-                <h3 className="text-xs sm:text-sm font-extrabold text-[#44261B] uppercase tracking-wider">
-                  Mi Rutina de Entrenamiento
-                </h3>
-                <p className="text-xs text-[#A68D74] truncate">
-                  {student.medical_notes || 'Ejercicios de acondicionamiento y Pilates Reformer asignados a tu perfil.'}
-                </p>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={onGoToRoutines}
-              className="px-3.5 py-2 bg-[#5E612B] hover:bg-[#44261B] text-[#F4E8D1] rounded-xl text-xs font-bold transition-all shrink-0 flex items-center gap-1.5 cursor-pointer shadow-2xs"
-            >
-              <span>Ver Rutina</span>
-              <ChevronRight className="w-3.5 h-3.5" />
-            </button>
-          </div>
 
           {/* ------------------------------------------------------------ */}
           {/* D. FILOSOFÍA SERMOA                                          */}

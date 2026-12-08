@@ -303,7 +303,8 @@ export const StudentDigitalPass: React.FC<StudentDigitalPassProps> = ({
             </div>
           </div>
 
-          {/* Quick Credential Action Buttons */}
+          {/* Quick Credential Action Buttons (Oculto temporalmente) */}
+          {/*
           <div className="mt-5 grid grid-cols-2 gap-2.5">
             <button
               onClick={() => setShowQRModal(true)}
@@ -321,6 +322,7 @@ export const StudentDigitalPass: React.FC<StudentDigitalPassProps> = ({
               <span>Check-in GPS</span>
             </button>
           </div>
+          */}
         </div>
       </div>
 

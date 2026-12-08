@@ -36,6 +36,8 @@ export const StudentRegisterView: React.FC<StudentRegisterViewProps> = ({ onGoTo
   const [confirmPassword, setConfirmPassword] = useState('');
   const [phone, setPhone] = useState('');
   const [idNumber, setIdNumber] = useState('');
+  const [birthDate, setBirthDate] = useState('');
+  const [city, setCity] = useState('');
   const [branchId, setBranchId] = useState(branches[0]?.id || '');
   const [emergencyName, setEmergencyName] = useState('');
   const [emergencyPhone, setEmergencyPhone] = useState('');
@@ -68,6 +70,24 @@ export const StudentRegisterView: React.FC<StudentRegisterViewProps> = ({ onGoTo
       return;
     }
 
+    if (!birthDate) {
+      alert('Por favor ingresa tu fecha de nacimiento.');
+      return;
+    }
+
+    const birthDateObj = new Date(birthDate + 'T00:00:00');
+    const today = new Date();
+    today.setHours(23, 59, 59, 999);
+    if (isNaN(birthDateObj.getTime()) || birthDateObj > today) {
+      alert('Por favor ingresa una fecha de nacimiento válida y que no sea futura.');
+      return;
+    }
+
+    if (!city.trim()) {
+      alert('Por favor ingresa tu localidad.');
+      return;
+    }
+
     if (!selectedPack) {
       alert('Por favor selecciona un pack de clases para continuar con tu inscripción.');
       return;
@@ -82,6 +102,8 @@ export const StudentRegisterView: React.FC<StudentRegisterViewProps> = ({ onGoTo
           email,
           phone,
           id_number: idNumber,
+          birth_date: birthDate,
+          city: city.trim(),
           preferred_branch_id: branchId,
           emergency_contact_name: emergencyName,
           emergency_contact_phone: emergencyPhone,
@@ -160,9 +182,8 @@ export const StudentRegisterView: React.FC<StudentRegisterViewProps> = ({ onGoTo
               {selectedPack.credits_count === 999 ? 'Pase Libre' : `${selectedPack.credits_count} clases`} • Válido por {selectedPack.validity_days} días
             </p>
             <div className="pt-2 flex items-center gap-2">
-              <span className={`text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full ${
-                paymentDone ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
-              }`}>
+              <span className={`text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full ${paymentDone ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
+                }`}>
                 {paymentDone ? '✓ Pago Acreditado vía Mercado Pago' : 'Pendiente de Pago'}
               </span>
             </div>
@@ -218,7 +239,7 @@ export const StudentRegisterView: React.FC<StudentRegisterViewProps> = ({ onGoTo
 
   return (
     <div className="max-w-xl mx-auto bg-white rounded-3xl p-6 sm:p-8 border border-slate-200 shadow-soft my-6 animate-fade-in">
-      
+
       {/* Header */}
       <div className="text-center mb-6">
         <span className="text-xs font-bold uppercase tracking-wider text-[#5E612B] bg-[#5E612B]/10 px-3 py-1 rounded-full">
@@ -233,7 +254,7 @@ export const StudentRegisterView: React.FC<StudentRegisterViewProps> = ({ onGoTo
       </div>
 
       <form onSubmit={handleSubmit} className="space-y-5">
-        
+
         {/* SECCIÓN 1: DATOS PERSONALES */}
         <div className="space-y-3">
           <span className="text-xs font-black uppercase tracking-wider text-[#A68D74] block">
@@ -278,13 +299,39 @@ export const StudentRegisterView: React.FC<StudentRegisterViewProps> = ({ onGoTo
               />
             </div>
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">DNI / Cédula *</label>
+              <label className="block text-xs font-bold text-slate-700 mb-1">DNI *</label>
               <input
                 type="text"
                 required
                 placeholder="38921..."
                 value={idNumber}
                 onChange={(e) => setIdNumber(e.target.value)}
+                className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-800 focus:ring-2 focus:ring-[#5E612B] focus:outline-none"
+              />
+            </div>
+          </div>
+
+          {/* Fecha de nacimiento y Localidad */}
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">Fecha de nacimiento *</label>
+              <input
+                type="date"
+                required
+                max={new Date().toISOString().split('T')[0]}
+                value={birthDate}
+                onChange={(e) => setBirthDate(e.target.value)}
+                className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-800 focus:ring-2 focus:ring-[#5E612B] focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">Localidad *</label>
+              <input
+                type="text"
+                required
+                placeholder="Ej: Córdoba"
+                value={city}
+                onChange={(e) => setCity(e.target.value)}
                 className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-800 focus:ring-2 focus:ring-[#5E612B] focus:outline-none"
               />
             </div>
@@ -308,7 +355,7 @@ export const StudentRegisterView: React.FC<StudentRegisterViewProps> = ({ onGoTo
                     Avisos automáticos de tus clases, pagos y vencimientos
                   </span>
                   <span className="text-[10px] text-slate-500">
-                    • Opcional (puedes cambiarlo luego desde tu perfil)
+                    (puedes cambiarlo luego desde tu perfil)
                   </span>
                 </div>
               </div>
@@ -394,7 +441,7 @@ export const StudentRegisterView: React.FC<StudentRegisterViewProps> = ({ onGoTo
         <div className="pt-3 border-t border-slate-100 space-y-3">
           <div className="flex items-center space-x-2 text-xs font-black uppercase tracking-wider text-[#A68D74]">
             <HeartPulse className="w-4 h-4 text-rose-500" />
-            <span>2. Ficha de Salud y Aptitud Física</span>
+            <span>2. Ficha de Salud y Apto físico</span>
           </div>
 
           <div className="space-y-3 bg-slate-50 p-4 rounded-2xl border border-slate-200">
@@ -468,11 +515,10 @@ export const StudentRegisterView: React.FC<StudentRegisterViewProps> = ({ onGoTo
                 <div
                   key={pack.id}
                   onClick={() => setSelectedPackId(pack.id)}
-                  className={`p-3.5 rounded-2xl border transition-all cursor-pointer flex flex-col justify-between ${
-                    isSelected
-                      ? 'border-[#5E612B] bg-[#5E612B]/5 shadow-xs ring-2 ring-[#5E612B]/40'
-                      : 'border-slate-200 bg-white hover:border-slate-300'
-                  }`}
+                  className={`p-3.5 rounded-2xl border transition-all cursor-pointer flex flex-col justify-between ${isSelected
+                    ? 'border-[#5E612B] bg-[#5E612B]/5 shadow-xs ring-2 ring-[#5E612B]/40'
+                    : 'border-slate-200 bg-white hover:border-slate-300'
+                    }`}
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div>
@@ -481,9 +527,8 @@ export const StudentRegisterView: React.FC<StudentRegisterViewProps> = ({ onGoTo
                         {pack.credits_count === 999 ? 'Pase Libre Ilimitado' : `${pack.credits_count} clases`} • {pack.validity_days} días
                       </p>
                     </div>
-                    <div className={`w-4 h-4 rounded-full border flex items-center justify-center shrink-0 ${
-                      isSelected ? 'border-[#5E612B] bg-[#5E612B]' : 'border-slate-300'
-                    }`}>
+                    <div className={`w-4 h-4 rounded-full border flex items-center justify-center shrink-0 ${isSelected ? 'border-[#5E612B] bg-[#5E612B]' : 'border-slate-300'
+                      }`}>
                       {isSelected && <div className="w-1.5 h-1.5 rounded-full bg-white" />}
                     </div>
                   </div>
@@ -513,22 +558,11 @@ export const StudentRegisterView: React.FC<StudentRegisterViewProps> = ({ onGoTo
               <span>Procesando registro...</span>
             ) : (
               <>
-                <span>Enviar Registro y Abonar Pack (${selectedPack ? Number(selectedPack.price).toLocaleString('es-AR') : ''})</span>
+                <span>Enviar registro y Abonar </span>
                 <ArrowRight className="w-4 h-4" />
               </>
             )}
           </button>
-
-          <p className="text-[11px] text-slate-400 text-center mt-3">
-            ¿Ya tienes cuenta?{' '}
-            <button
-              type="button"
-              onClick={onGoToLogin}
-              className="text-[#5E612B] font-bold underline cursor-pointer"
-            >
-              Ingresa al portal
-            </button>
-          </p>
         </div>
 
       </form>

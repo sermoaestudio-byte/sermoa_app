@@ -4,7 +4,14 @@
 
 export type UserRole = 'admin' | 'instructor' | 'client';
 export type StudentStatus = 'active' | 'pending_approval' | 'inactive' | 'rejected';
-export type BookingStatus = 'confirmed' | 'cancelled_by_user' | 'cancelled_by_admin' | 'attended' | 'no_show';
+export type BookingStatus =
+  | 'confirmed'
+  | 'cancelled_in_time'
+  | 'cancelled_late'
+  | 'cancelled_by_user'
+  | 'cancelled_by_admin'
+  | 'attended'
+  | 'no_show';
 export type WaitlistStatus = 'waiting' | 'pending_confirmation' | 'promoted' | 'expired' | 'cancelled' | 'rejected';
 export type PaymentType = 'income' | 'expense';
 export type PaymentMethod = 'mercadopago' | 'cash' | 'transfer' | 'card';
@@ -91,10 +98,12 @@ export interface Profile {
   avatar_url?: string;
   id_number?: string; // DNI / Documento
   birth_date?: string;
+  city?: string;
   emergency_contact_name?: string;
   emergency_contact_phone?: string;
   notes?: string;
   medical_notes?: string;
+  training_goals?: string[];
   has_medical_certificate?: boolean;
   medical_declaration?: {
     has_injuries: boolean;
@@ -152,6 +161,7 @@ export interface ClassSchedule {
   credit_cost?: number;
   single_class_price?: number; // Tarifa clase suelta / por sesión
   is_recurring: boolean;
+  is_active?: boolean;
   is_cancelled: boolean;
   color: string;
   // Campos computados para frontend

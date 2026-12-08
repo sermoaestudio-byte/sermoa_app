@@ -303,8 +303,11 @@ export function App() {
       );
     }
 
-    // 3. Instructor (Profesor) Security Guard: Block Finance and Settings views
-    if (currentRole === 'instructor' && (currentView === 'finance' || currentView === 'settings')) {
+    // 3. Instructor (Profesor) Security Guard: Block Admin-only views (Finance, Settings, Instructors)
+    if (
+      currentRole === 'instructor' &&
+      (currentView === 'finance' || currentView === 'settings' || currentView === 'instructors')
+    ) {
       return (
         <AccessDeniedView
           requiredRole="admin"
@@ -341,7 +344,11 @@ export function App() {
       case 'routines':
         return <RoutinesView onNavigate={(view) => setCurrentView(view)} />;
       case 'history':
-        return <HistoryView onNavigate={(view) => setCurrentView(view)} />;
+        return currentRole === 'admin' ? (
+          <FinanceView onNavigate={(view) => setCurrentView(view)} />
+        ) : (
+          <HistoryView onNavigate={(view) => setCurrentView(view)} />
+        );
       case 'finance':
         return <FinanceView onNavigate={(view) => setCurrentView(view)} />;
       case 'settings':

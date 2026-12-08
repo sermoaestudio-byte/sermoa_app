@@ -190,26 +190,26 @@ export const NewTransactionModal: React.FC<NewTransactionModalProps> = ({
 
   return createPortal(
     <>
-      <div className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-4 bg-slate-950/60 backdrop-blur-xs animate-fade-in overflow-y-auto">
-        <div className="bg-white rounded-3xl max-w-lg w-full max-h-[92vh] shadow-2xl border border-slate-100 flex flex-col my-auto overflow-hidden text-left">
+      <div className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-4 bg-[#44261B]/60 backdrop-blur-xs animate-fade-in overflow-y-auto">
+        <div className="bg-white rounded-3xl max-w-lg w-full max-h-[92vh] shadow-2xl border border-[#E8D5B5] flex flex-col my-auto overflow-hidden text-left">
           
           {/* Header */}
-          <div className="p-5 sm:p-6 border-b border-slate-100 flex items-center justify-between bg-white shrink-0">
+          <div className="p-5 sm:p-6 border-b border-[#E8D5B5] flex items-center justify-between bg-[#FAF8F5] shrink-0">
             <div className="flex items-center space-x-2.5">
               <span
                 className={`text-xl font-black ${
-                  paymentType === 'income' ? 'text-emerald-600' : 'text-rose-600'
+                  paymentType === 'income' ? 'text-[#5E612B]' : 'text-[#B74E2A]'
                 }`}
               >
                 $
               </span>
-              <h3 className="text-base sm:text-lg font-bold text-slate-900 leading-tight">
+              <h3 className="text-base sm:text-lg font-extrabold text-[#44261B] leading-tight">
                 {paymentType === 'income' ? 'Registrar ingreso' : 'Registrar egreso'}
               </h3>
             </div>
             <button
               onClick={onClose}
-              className="p-1.5 text-slate-400 hover:text-slate-700 rounded-full hover:bg-slate-100 transition-colors"
+              className="p-1.5 text-[#A68D74] hover:text-[#44261B] rounded-full hover:bg-[#F4E8D1] transition-colors cursor-pointer"
             >
               <X className="w-5 h-5" />
             </button>
@@ -219,17 +219,17 @@ export const NewTransactionModal: React.FC<NewTransactionModalProps> = ({
           <form onSubmit={handleSubmit} className="p-5 sm:p-6 space-y-5 overflow-y-auto flex-1 min-h-0 text-xs">
             
             {/* Card Detalle */}
-            <div className="p-5 bg-white border border-slate-200/90 rounded-2xl space-y-4 shadow-2xs">
+            <div className="p-5 bg-white border border-[#E8D5B5] rounded-2xl space-y-4 shadow-2xs">
               
-              <div className="flex items-center space-x-2 text-slate-700 font-bold text-xs pb-2 border-b border-slate-100">
-                <FileText className="w-4 h-4 text-slate-500" />
+              <div className="flex items-center space-x-2 text-[#44261B] font-bold text-xs pb-2 border-b border-[#E8D5B5]/60">
+                <FileText className="w-4 h-4 text-[#5E612B]" />
                 <span>Detalle</span>
               </div>
 
               {/* 1. Fecha */}
               <div>
-                <label className="block font-bold text-slate-700 mb-1">
-                  <span className="text-rose-500 mr-1">*</span>Fecha
+                <label className="block font-bold text-[#44261B] mb-1">
+                  <span className="text-[#B74E2A] mr-1">*</span>Fecha
                 </label>
                 <div className="relative">
                   <input
@@ -237,21 +237,21 @@ export const NewTransactionModal: React.FC<NewTransactionModalProps> = ({
                     required
                     value={date}
                     onChange={(e) => setDate(e.target.value)}
-                    className="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-brand-500"
+                    className="w-full px-3.5 py-2.5 bg-[#FAF8F5] border border-[#E8D5B5] rounded-xl text-xs font-semibold text-[#44261B] focus:outline-none focus:ring-2 focus:ring-[#5E612B]"
                   />
                 </div>
               </div>
 
               {/* In Ingreso: Alumno & Pack Selector */}
               {paymentType === 'income' && (
-                <div className="space-y-3 p-3 bg-slate-50/70 border border-slate-200/70 rounded-xl">
+                <div className="space-y-3 p-3 bg-[#FAF8F5] border border-[#E8D5B5] rounded-xl">
                   <div className="flex items-center justify-between">
-                    <label className="font-bold text-slate-700 flex items-center space-x-1">
-                      <User className="w-3.5 h-3.5 text-slate-500" />
+                    <label className="font-bold text-[#44261B] flex items-center space-x-1">
+                      <User className="w-3.5 h-3.5 text-[#5E612B]" />
                       <span>Alumno CRM (Opcional)</span>
                     </label>
                     {selectedStudent && (
-                      <span className="text-[11px] font-extrabold text-emerald-700">
+                      <span className="text-[11px] font-extrabold text-[#5E612B]">
                         Saldo: {selectedStudent.credits_balance} clases
                       </span>
                     )}
@@ -260,7 +260,7 @@ export const NewTransactionModal: React.FC<NewTransactionModalProps> = ({
                   <select
                     value={selectedStudentId}
                     onChange={(e) => handleStudentChange(e.target.value)}
-                    className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-brand-500"
+                    className="w-full px-3 py-2 bg-white border border-[#E8D5B5] rounded-xl text-xs font-semibold text-[#44261B] focus:outline-none focus:ring-2 focus:ring-[#5E612B]"
                   >
                     <option value="">Ingreso general / Sin alumno asignado</option>
                     {students.map((stu) => (
@@ -272,9 +272,9 @@ export const NewTransactionModal: React.FC<NewTransactionModalProps> = ({
 
                   {/* If student has debt alert */}
                   {selectedStudent && selectedStudent.debt_amount > 0 && (
-                    <div className="p-2.5 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl text-[11px] flex items-center justify-between">
+                    <div className="p-2.5 bg-[#B74E2A]/10 border border-[#B74E2A]/30 text-[#B74E2A] rounded-xl text-[11px] flex items-center justify-between">
                       <div className="flex items-center space-x-1.5 font-bold">
-                        <AlertCircle className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                        <AlertCircle className="w-3.5 h-3.5 text-[#B74E2A] shrink-0" />
                         <span>Este alumno tiene un saldo adeudado de ${selectedStudent.debt_amount.toLocaleString('es-AR')}.</span>
                       </div>
                     </div>
@@ -283,13 +283,13 @@ export const NewTransactionModal: React.FC<NewTransactionModalProps> = ({
                   {/* Pack Selector if student chosen */}
                   {selectedStudent && (
                     <div className="pt-1">
-                      <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                      <label className="block text-[11px] font-bold text-[#A68D74] mb-1">
                         Cargar Pack o Membresía:
                       </label>
                       <select
                         value={selectedPackId}
                         onChange={(e) => handlePackChange(e.target.value)}
-                        className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none"
+                        className="w-full px-3 py-2 bg-white border border-[#E8D5B5] rounded-xl text-xs font-semibold text-[#44261B] focus:outline-none focus:ring-2 focus:ring-[#5E612B]"
                       >
                         <option value="">Seleccionar pack para acreditar clases automáticamente...</option>
                         {creditPacks.filter((p) => !p.is_archived).map((pack) => (
@@ -305,8 +305,8 @@ export const NewTransactionModal: React.FC<NewTransactionModalProps> = ({
 
               {/* 2. Descripción */}
               <div>
-                <label className="block font-bold text-slate-700 mb-1">
-                  <span className="text-rose-500 mr-1">*</span>Descripción
+                <label className="block font-bold text-[#44261B] mb-1">
+                  <span className="text-[#B74E2A] mr-1">*</span>Descripción
                 </label>
                 <input
                   type="text"
@@ -314,16 +314,16 @@ export const NewTransactionModal: React.FC<NewTransactionModalProps> = ({
                   placeholder={paymentType === 'expense' ? 'Ej. Alquiler del local' : 'Ej. Cobro de pack / cuota'}
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
-                  className="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-brand-500"
+                  className="w-full px-3.5 py-2.5 bg-[#FAF8F5] border border-[#E8D5B5] rounded-xl text-xs font-semibold text-[#44261B] placeholder-[#A68D74]/70 focus:outline-none focus:ring-2 focus:ring-[#5E612B]"
                 />
               </div>
 
               {/* 3. Categoría */}
               <div>
-                <label className="block font-bold text-slate-700 mb-1">
+                <label className="block font-bold text-[#44261B] mb-1">
                   {paymentType === 'expense' ? (
                     <>
-                      <span className="text-rose-500 mr-1">*</span>Categoría
+                      <span className="text-[#B74E2A] mr-1">*</span>Categoría
                     </>
                   ) : (
                     'Categoría (opcional)'
@@ -333,7 +333,7 @@ export const NewTransactionModal: React.FC<NewTransactionModalProps> = ({
                   <select
                     value={selectedCategory}
                     onChange={(e) => setSelectedCategory(e.target.value)}
-                    className="flex-1 px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-brand-500"
+                    className="flex-1 px-3.5 py-2.5 bg-[#FAF8F5] border border-[#E8D5B5] rounded-xl text-xs font-semibold text-[#44261B] focus:outline-none focus:ring-2 focus:ring-[#5E612B]"
                   >
                     <option value="">
                       {paymentType === 'expense' ? 'Seleccione categoría' : 'Ingreso manual'}
@@ -347,7 +347,7 @@ export const NewTransactionModal: React.FC<NewTransactionModalProps> = ({
                   <button
                     type="button"
                     onClick={() => setShowCategoriesModal(true)}
-                    className="p-2.5 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-xl text-slate-600 transition-colors shrink-0"
+                    className="p-2.5 bg-[#FAF8F5] hover:bg-[#F4E8D1] border border-[#E8D5B5] rounded-xl text-[#5E612B] transition-colors shrink-0 cursor-pointer"
                     title="Gestionar categorías"
                   >
                     <Tag className="w-4 h-4" />
@@ -358,11 +358,11 @@ export const NewTransactionModal: React.FC<NewTransactionModalProps> = ({
               {/* 4. Monto ($) & Moneda */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">
-                    <span className="text-rose-500 mr-1">*</span>Monto ($)
+                  <label className="block font-bold text-[#44261B] mb-1">
+                    <span className="text-[#B74E2A] mr-1">*</span>Monto ($)
                   </label>
                   <div className="relative">
-                    <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500 font-bold">
+                    <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#A68D74] font-bold">
                       $
                     </span>
                     <input
@@ -373,19 +373,19 @@ export const NewTransactionModal: React.FC<NewTransactionModalProps> = ({
                       placeholder="0"
                       value={amount}
                       onChange={(e) => setAmount(e.target.value === '' ? '' : Number(e.target.value))}
-                      className="w-full pl-8 pr-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-500"
+                      className="w-full pl-8 pr-3.5 py-2.5 bg-[#FAF8F5] border border-[#E8D5B5] rounded-xl text-xs font-bold text-[#44261B] focus:outline-none focus:ring-2 focus:ring-[#5E612B]"
                     />
                   </div>
                 </div>
 
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">
-                    <span className="text-rose-500 mr-1">*</span>Moneda
+                  <label className="block font-bold text-[#44261B] mb-1">
+                    <span className="text-[#B74E2A] mr-1">*</span>Moneda
                   </label>
                   <select
                     value={currency}
                     onChange={(e) => setCurrency(e.target.value)}
-                    className="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-brand-500"
+                    className="w-full px-3.5 py-2.5 bg-[#FAF8F5] border border-[#E8D5B5] rounded-xl text-xs font-semibold text-[#44261B] focus:outline-none focus:ring-2 focus:ring-[#5E612B]"
                   >
                     {CURRENCIES_LIST.map((c) => (
                       <option key={c.id} value={c.id}>
@@ -398,13 +398,13 @@ export const NewTransactionModal: React.FC<NewTransactionModalProps> = ({
 
               {/* 5. Método de pago */}
               <div>
-                <label className="block font-bold text-slate-700 mb-1">
+                <label className="block font-bold text-[#44261B] mb-1">
                   Método de pago
                 </label>
                 <select
                   value={paymentMethod}
                   onChange={(e) => setPaymentMethod(e.target.value)}
-                  className="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-brand-500"
+                  className="w-full px-3.5 py-2.5 bg-[#FAF8F5] border border-[#E8D5B5] rounded-xl text-xs font-semibold text-[#44261B] focus:outline-none focus:ring-2 focus:ring-[#5E612B]"
                 >
                   <option value="">Opcional</option>
                   {PAYMENT_METHODS_LIST.map((m) => (
@@ -417,16 +417,16 @@ export const NewTransactionModal: React.FC<NewTransactionModalProps> = ({
 
               {/* 6. Gasto fijo mensual (for Egreso) */}
               {paymentType === 'expense' && (
-                <div className="pt-2 space-y-3 border-t border-slate-100">
+                <div className="pt-2 space-y-3 border-t border-[#E8D5B5]/60">
                   <div className="flex items-center justify-between">
-                    <span className="font-bold text-slate-800 text-xs">
+                    <span className="font-bold text-[#44261B] text-xs">
                       Gasto fijo mensual
                     </span>
                     <button
                       type="button"
                       onClick={() => setIsRecurringExpense(!isRecurringExpense)}
                       className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-                        isRecurringExpense ? 'bg-brand-olive' : 'bg-slate-300'
+                        isRecurringExpense ? 'bg-[#5E612B]' : 'bg-[#E8D5B5]'
                       }`}
                     >
                       <span
@@ -438,8 +438,8 @@ export const NewTransactionModal: React.FC<NewTransactionModalProps> = ({
                   </div>
 
                   {isRecurringExpense && (
-                    <div className="p-3 bg-slate-50 rounded-xl border border-slate-200/80 space-y-2 animate-fade-in">
-                      <label className="block text-[11px] font-bold text-slate-600">
+                    <div className="p-3 bg-[#FAF8F5] rounded-xl border border-[#E8D5B5] space-y-2 animate-fade-in">
+                      <label className="block text-[11px] font-bold text-[#44261B]">
                         Repetir hasta (opcional)
                       </label>
                       <input
@@ -447,9 +447,9 @@ export const NewTransactionModal: React.FC<NewTransactionModalProps> = ({
                         placeholder="Sin fecha fin"
                         value={repeatUntilDate}
                         onChange={(e) => setRepeatUntilDate(e.target.value)}
-                        className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-medium text-slate-800"
+                        className="w-full px-3 py-2 bg-white border border-[#E8D5B5] rounded-xl text-xs font-medium text-[#44261B]"
                       />
-                      <p className="text-[11px] text-slate-400">
+                      <p className="text-[11px] text-[#A68D74]">
                         Se repetirá cada mes de forma automática.
                       </p>
                     </div>
@@ -459,7 +459,7 @@ export const NewTransactionModal: React.FC<NewTransactionModalProps> = ({
 
               {/* 7. Observaciones (opcional) */}
               <div>
-                <label className="block font-bold text-slate-700 mb-1">
+                <label className="block font-bold text-[#44261B] mb-1">
                   Observaciones (opcional)
                 </label>
                 <textarea
@@ -467,7 +467,7 @@ export const NewTransactionModal: React.FC<NewTransactionModalProps> = ({
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
                   placeholder="Detalles adicionales, número de factura, etc..."
-                  className="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-brand-500 resize-none"
+                  className="w-full px-3.5 py-2.5 bg-[#FAF8F5] border border-[#E8D5B5] rounded-xl text-xs text-[#44261B] placeholder-[#A68D74]/70 focus:outline-none focus:ring-2 focus:ring-[#5E612B] resize-none"
                 />
               </div>
 
@@ -478,13 +478,13 @@ export const NewTransactionModal: React.FC<NewTransactionModalProps> = ({
               <button
                 type="button"
                 onClick={onClose}
-                className="px-5 py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50 transition-colors"
+                className="px-5 py-2.5 rounded-xl bg-[#FAF8F5] border border-[#E8D5B5] text-xs font-bold text-[#44261B] hover:bg-[#F4E8D1] transition-colors cursor-pointer"
               >
                 Cancelar
               </button>
               <button
                 type="submit"
-                className="px-6 py-2.5 rounded-xl bg-brand-olive hover:bg-brand-darkolive text-white text-xs font-extrabold shadow-sm transition-all"
+                className="px-6 py-2.5 rounded-xl bg-[#5E612B] hover:bg-[#44261B] text-[#F4E8D1] text-xs font-extrabold shadow-xs transition-all cursor-pointer"
               >
                 Registrar
               </button>

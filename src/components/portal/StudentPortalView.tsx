@@ -24,7 +24,45 @@ import {
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { useStudioStore } from '../../store/studioStore';
-import { getWeekDates, toISODateString } from '../../utils/date';
+import {
+  MONTHS_SPANISH,
+  getTodayArgentinaISO,
+  getDayOfWeekFromISODate,
+  getArgentinaWeekDates,
+  addDaysToISODate,
+  doesClassOccurOnDate,
+  getBookingStartTimestampAR,
+  isBookingUpcomingAR,
+} from '../../utils/date';
+
+/**
+ * Determina la fecha laboral inicial del calendario del alumno (Lunes a Viernes) en horario de Argentina.
+ * Durante sábado y domingo apunta al lunes de la próxima semana laboral sin alterar la fecha real del sistema.
+ */
+function getStudentWorkdayDateStr(todayIso: string): string {
+  const dow = getDayOfWeekFromISODate(todayIso);
+  if (dow === 6) return addDaysToISODate(todayIso, 2);
+  if (dow === 0) return addDaysToISODate(todayIso, 1);
+  return todayIso;
+}
+
+/**
+ * Formatea el encabezado del rango semanal contemplando mismo mes, cambio de mes y cambio de año.
+ */
+function formatStudentWeekRangeLabel(startIso: string, endIso: string): string {
+  const [sy, sm, sd] = startIso.split('-').map(Number);
+  const [ey, em, ed] = endIso.split('-').map(Number);
+  const startMonth = (MONTHS_SPANISH[sm - 1] || '').toLowerCase();
+  const endMonth = (MONTHS_SPANISH[em - 1] || '').toLowerCase();
+
+  if (sy !== ey) {
+    return `Semana del ${sd} de ${startMonth} de ${sy} al ${ed} de ${endMonth} de ${ey}`;
+  }
+  if (sm !== em) {
+    return `Semana del ${sd} de ${startMonth} al ${ed} de ${endMonth}`;
+  }
+  return `Semana del ${sd} al ${ed} de ${startMonth}`;
+}
 import { StudentRegisterView } from './StudentRegisterView';
 import { StudentHomeDashboard } from './StudentHomeDashboard';
 import { StudentProfileView } from './StudentProfileView';
@@ -46,6 +84,7 @@ export const StudentPortalView: React.FC<StudentPortalViewProps> = ({ onNavigate
   const {
     studio,
     branches,
+    activities,
     classes,
     profiles,
     currentStudentId,
@@ -92,11 +131,12 @@ export const StudentPortalView: React.FC<StudentPortalViewProps> = ({ onNavigate
 
   const [activeTab, setActiveTab] = useState<'home' | 'my_profile' | 'schedule' | 'my_bookings' | 'my_routines' | 'my_payments' | 'register'>('home');
   const [selectedBranchId, setSelectedBranchId] = useState('');
-  const [selectedDiscipline, setSelectedDiscipline] = useState('Pilates Reformer');
+  const [selectedDiscipline, setSelectedDiscipline] = useState('');
   const [selectedInstructorId, setSelectedInstructorId] = useState('');
   const [collapsedDays, setCollapsedDays] = useState<Record<string, boolean>>({});
-  const [selectedDayIndex, setSelectedDayIndex] = useState<number>(new Date().getDay());
-  const [currentWeekDate, setCurrentWeekDate] = useState(new Date());
+  const [weekRefDateStr, setWeekRefDateStr] = useState<string>(() =>
+    getStudentWorkdayDateStr(getTodayArgentinaISO())
+  );
   const [scheduleViewMode, setScheduleViewMode] = useState<'calendar' | 'list'>('calendar');
   const [showCheckinGPSModal, setShowCheckinGPSModal] = useState(false);
   const [isBuyPackOpen, setIsBuyPackOpen] = useState(false);
@@ -208,44 +248,135 @@ export const StudentPortalView: React.FC<StudentPortalViewProps> = ({ onNavigate
     return () => clearInterval(timer);
   }, [waitlist]);
 
-  const weekDays = getWeekDates(currentWeekDate);
-  const businessWeekDays = weekDays.filter((d) => d.date.getDay() >= 1 && d.date.getDay() <= 5);
+  const todayAR = getTodayArgentinaISO();
+  const safeWeekRefDateStr =
+    typeof weekRefDateStr === 'string' && /^\d{4}-\d{2}-\d{2}/.test(weekRefDateStr)
+      ? weekRefDateStr
+      : getStudentWorkdayDateStr(todayAR);
+  const businessWeekDays = getArgentinaWeekDates(safeWeekRefDateStr)
+    .slice(0, 5)
+    .map((d) => {
+      const [, mm] = d.dateStr.split('-').map(Number);
+      return {
+        ...d,
+        monthName: MONTHS_SPANISH[mm - 1] || '',
+      };
+    });
 
-  // Obtener clases enriquecidas con instructores y salas reales del store
+  // Flag interno para mostrar/ocultar el selector de Disciplina en Reservar Clase.
+  // Actualmente el estudio opera solo con Pilates Reformer; poner en true si se suman nuevas actividades.
+  const SHOW_DISCIPLINE_FILTER = false;
+
+  // Identificación real en Supabase de la actividad Pilates Reformer
+  const studioActivities = (activities || []).filter(
+    (a) => !studio?.id || !a.studio_id || a.studio_id === studio.id
+  );
+  const pilatesReformerActivity =
+    studioActivities.find((a) => a.name?.trim().toLowerCase() === 'pilates reformer') ||
+    studioActivities.find((a) => a.name?.toLowerCase().includes('pilates reformer')) ||
+    null;
+
+  const isPilatesReformerClass = (c: ClassSchedule): boolean => {
+    if (pilatesReformerActivity && c.activity_id) {
+      return c.activity_id === pilatesReformerActivity.id;
+    }
+    const actName = (c.activity?.name || '').trim().toLowerCase();
+    const titleName = (c.title || '').trim().toLowerCase();
+    return actName.includes('pilates reformer') || titleName.includes('pilates reformer');
+  };
+
+  // Obtener clases enriquecidas activas del estudio actual
   const enrichedClasses = getEnrichedClasses();
-  const instructors = profiles.filter((p) => p.role === 'instructor' || p.role === 'admin');
+  const activeStudioClasses = enrichedClasses.filter(
+    (c) =>
+      !c.is_cancelled &&
+      c.is_active !== false &&
+      (!studio?.id || !c.studio_id || c.studio_id === studio.id) &&
+      (SHOW_DISCIPLINE_FILTER || isPilatesReformerClass(c))
+  );
 
-  // Filtrado de clases según Sede, Disciplina y Profesor
-  const filteredScheduleClasses = enrichedClasses.filter((c) => {
+  const studioBranches = branches.filter(
+    (b) => !studio?.id || !b.studio_id || b.studio_id === studio.id
+  );
+
+  // Disciplinas reales disponibles en el estudio (conservadas para futura reactivación del selector)
+  const disciplineOptions = Array.from(
+    new Map(
+      [
+        ...studioActivities.map((a) => a.name?.trim()),
+        ...activeStudioClasses.map((c) => (c.activity?.name || c.title || '').trim()),
+      ]
+        .filter((name): name is string => Boolean(name))
+        .map((name) => [name.toLowerCase(), name])
+    ).values()
+  ).sort((a, b) => a.localeCompare(b, 'es'));
+
+  // Profesores reales del estudio (instructores o perfiles con clases activas asignadas)
+  const activeClassInstructorIds = new Set(
+    activeStudioClasses.map((c) => c.instructor_id).filter(Boolean)
+  );
+  const instructors = profiles.filter(
+    (p) =>
+      (!studio?.id || !p.studio_id || p.studio_id === studio.id) &&
+      (p.role === 'instructor' || p.is_instructor || activeClassInstructorIds.has(p.id))
+  );
+
+  // Filtrado de clases según Sede, Profesor (y Disciplina cuando el selector esté habilitado)
+  const filteredScheduleClasses = activeStudioClasses.filter((c) => {
     if (selectedBranchId && c.branch_id !== selectedBranchId) return false;
     if (selectedInstructorId && c.instructor_id !== selectedInstructorId) return false;
-    if (selectedDiscipline && selectedDiscipline !== 'ALL') {
-      const matchActivity = c.activity?.name?.toLowerCase().includes(selectedDiscipline.toLowerCase());
-      const matchTitle = c.title?.toLowerCase().includes(selectedDiscipline.toLowerCase());
+    if (SHOW_DISCIPLINE_FILTER && selectedDiscipline && selectedDiscipline !== 'ALL') {
+      const targetDisc = selectedDiscipline.trim().toLowerCase();
+      const matchActivity = (c.activity?.name || '').trim().toLowerCase().includes(targetDisc);
+      const matchTitle = (c.title || '').trim().toLowerCase().includes(targetDisc);
       if (!matchActivity && !matchTitle) return false;
     }
     return true;
   });
 
+  // Helper compartido para determinar si un turno ya pasó o inició en hora oficial de Argentina
+  const isSlotPastOrStartedAR = (dateStr: string, startTime?: string): boolean => {
+    if (dateStr < todayAR) return true;
+    const startMs = getBookingStartTimestampAR(dateStr, startTime);
+    if (startMs !== null) {
+      return startMs <= Date.now();
+    }
+    return false;
+  };
+
+  // Helper compartido para obtener clases exactas del día (recurrentes vs fecha específica)
+  const getClassesForDate = (dateStr: string) =>
+    filteredScheduleClasses
+      .filter((c) => doesClassOccurOnDate(c, dateStr))
+      .sort((a, b) => (a.start_time || '').localeCompare(b.start_time || ''));
+
+  // Helper compartido para ocupación real (todos los alumnos, estudio, clase y fecha exacta, excluyendo cancelaciones)
+  const getActiveBookingsForSlot = (classId: string, dateStr: string) =>
+    (bookings || []).filter(
+      (b) =>
+        b.class_id === classId &&
+        (!studio?.id || !b.studio_id || b.studio_id === studio.id) &&
+        typeof b.booking_date === 'string' &&
+        b.booking_date.split('T')[0] === dateStr &&
+        (b.status === 'confirmed' || b.status === 'attended')
+    );
+
   const handleBook = (cls: ClassSchedule, dateStr?: string) => {
     if (!currentStudent) return;
 
-    const todayDateStr = toISODateString(new Date());
+    const todayDateStr = getTodayArgentinaISO();
     const targetDateStr = dateStr || todayDateStr;
 
-    // Validation: Date in the past
+    // Validation: Date in the past (hora oficial de Argentina)
     if (targetDateStr < todayDateStr) {
       alert('No es posible reservar un turno de una fecha que ya pasó.');
       return;
     }
 
-    // Validation: Time in the past for today
+    // Validation: Time in the past or already started for today (hora oficial de Argentina)
     if (targetDateStr === todayDateStr && cls.start_time) {
-      const now = new Date();
-      const currentHours = String(now.getHours()).padStart(2, '0');
-      const currentMinutes = String(now.getMinutes()).padStart(2, '0');
-      const currentTimeStr = `${currentHours}:${currentMinutes}`;
-      if (cls.start_time < currentTimeStr) {
+      const startMs = getBookingStartTimestampAR(targetDateStr, cls.start_time);
+      if (startMs !== null && startMs <= Date.now()) {
         setFeedbackModal({
           isOpen: true,
           type: 'info',
@@ -589,7 +720,7 @@ export const StudentPortalView: React.FC<StudentPortalViewProps> = ({ onNavigate
                         className="px-3 py-1.5 bg-[#FAF8F5] border border-[#E8D5B5] rounded-xl text-xs font-bold text-[#44261B] focus:outline-none shadow-2xs cursor-pointer"
                       >
                         <option value="">Todas las Sedes</option>
-                        {branches.map((b) => (
+                        {studioBranches.map((b) => (
                           <option key={b.id} value={b.id}>
                             {b.name}
                           </option>
@@ -597,17 +728,24 @@ export const StudentPortalView: React.FC<StudentPortalViewProps> = ({ onNavigate
                       </select>
                     </div>
 
-                    {/* Filtro Disciplina */}
-                    <div className="flex items-center space-x-2">
-                      <span className="text-xs font-bold text-[#A68D74]">Disciplina:</span>
-                      <select
-                        value={selectedDiscipline}
-                        onChange={(e) => setSelectedDiscipline(e.target.value)}
-                        className="px-3 py-1.5 bg-[#FAF8F5] border border-[#E8D5B5] rounded-xl text-xs font-bold text-[#44261B] focus:outline-none shadow-2xs cursor-pointer"
-                      >
-                        <option value="Pilates Reformer">PILATES REFORMER</option>
-                      </select>
-                    </div>
+                    {/* Filtro Disciplina (oculto mientras el estudio opere solo con Pilates Reformer) */}
+                    {SHOW_DISCIPLINE_FILTER && (
+                      <div className="flex items-center space-x-2">
+                        <span className="text-xs font-bold text-[#A68D74]">Disciplina:</span>
+                        <select
+                          value={selectedDiscipline}
+                          onChange={(e) => setSelectedDiscipline(e.target.value)}
+                          className="px-3 py-1.5 bg-[#FAF8F5] border border-[#E8D5B5] rounded-xl text-xs font-bold text-[#44261B] focus:outline-none shadow-2xs cursor-pointer"
+                        >
+                          <option value="">Todas las Disciplinas</option>
+                          {disciplineOptions.map((disc) => (
+                            <option key={disc} value={disc}>
+                              {disc.toUpperCase()}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
 
                     {/* Filtro Profesor */}
                     <div className="flex items-center space-x-2">
@@ -626,12 +764,13 @@ export const StudentPortalView: React.FC<StudentPortalViewProps> = ({ onNavigate
                       </select>
                     </div>
 
-                    {/* Botón Reset Filtros */}
-                    {(selectedBranchId || selectedInstructorId) && (
+                    {/* Botón Reset Filtros (mantiene intacto el filtro interno de Pilates Reformer) */}
+                    {(selectedBranchId || selectedInstructorId || (SHOW_DISCIPLINE_FILTER && selectedDiscipline)) && (
                       <button
                         type="button"
                         onClick={() => {
                           setSelectedBranchId('');
+                          if (SHOW_DISCIPLINE_FILTER) setSelectedDiscipline('');
                           setSelectedInstructorId('');
                         }}
                         className="text-xs font-bold text-[#CB563C] hover:text-[#44261B] underline transition-colors cursor-pointer ml-1"
@@ -672,11 +811,16 @@ export const StudentPortalView: React.FC<StudentPortalViewProps> = ({ onNavigate
                 <div className="flex items-center justify-between pt-2 border-t border-[#E8D5B5]/40">
                   <button
                     type="button"
-                    onClick={() => {
-                      const prev = new Date(currentWeekDate);
-                      prev.setDate(prev.getDate() - 7);
-                      setCurrentWeekDate(prev);
-                    }}
+                    onClick={() =>
+                      setWeekRefDateStr((prev) =>
+                        addDaysToISODate(
+                          typeof prev === 'string' && /^\d{4}-\d{2}-\d{2}/.test(prev)
+                            ? prev
+                            : getStudentWorkdayDateStr(todayAR),
+                          -7
+                        )
+                      )
+                    }
                     className="p-1.5 rounded-xl border border-[#E8D5B5] text-[#5E612B] hover:bg-[#FAF8F5] transition-colors cursor-pointer"
                     title="Semana anterior"
                   >
@@ -685,12 +829,16 @@ export const StudentPortalView: React.FC<StudentPortalViewProps> = ({ onNavigate
 
                   <div className="flex items-center space-x-2 text-center">
                     <span className="text-xs sm:text-sm font-extrabold text-[#44261B]">
-                      Semana del {businessWeekDays[0]?.dayNumber} al {businessWeekDays[businessWeekDays.length - 1]?.dayNumber} de{' '}
-                      {businessWeekDays[0]?.date.toLocaleString('es-ES', { month: 'long' })}
+                      {businessWeekDays.length > 0
+                        ? formatStudentWeekRangeLabel(
+                            businessWeekDays[0].dateStr,
+                            businessWeekDays[businessWeekDays.length - 1].dateStr
+                          )
+                        : ''}
                     </span>
                     <button
                       type="button"
-                      onClick={() => setCurrentWeekDate(new Date())}
+                      onClick={() => setWeekRefDateStr(getStudentWorkdayDateStr(getTodayArgentinaISO()))}
                       className="px-2.5 py-0.5 rounded-lg text-[10px] font-bold bg-[#F4E8D1] text-[#5E612B] hover:bg-[#E8D5B5] transition-colors cursor-pointer"
                     >
                       Hoy
@@ -699,11 +847,16 @@ export const StudentPortalView: React.FC<StudentPortalViewProps> = ({ onNavigate
 
                   <button
                     type="button"
-                    onClick={() => {
-                      const next = new Date(currentWeekDate);
-                      next.setDate(next.getDate() + 7);
-                      setCurrentWeekDate(next);
-                    }}
+                    onClick={() =>
+                      setWeekRefDateStr((prev) =>
+                        addDaysToISODate(
+                          typeof prev === 'string' && /^\d{4}-\d{2}-\d{2}/.test(prev)
+                            ? prev
+                            : getStudentWorkdayDateStr(todayAR),
+                          7
+                        )
+                      )
+                    }
                     className="p-1.5 rounded-xl border border-[#E8D5B5] text-[#5E612B] hover:bg-[#FAF8F5] transition-colors cursor-pointer"
                     title="Semana siguiente"
                   >
@@ -718,20 +871,9 @@ export const StudentPortalView: React.FC<StudentPortalViewProps> = ({ onNavigate
               {scheduleViewMode === 'calendar' && (
                 <div className="grid grid-cols-1 md:grid-cols-5 gap-3 animate-fade-in">
                   {businessWeekDays.map((wd) => {
-                    const dIndex = wd.date.getDay();
-                    const dayClasses = filteredScheduleClasses
-                      .filter((c) => {
-                        if (c.day_of_week !== dIndex) return false;
-                        if (!c.is_recurring && c.date !== wd.dateStr) return false;
-                        return true;
-                      })
-                      .sort((a, b) => a.start_time.localeCompare(b.start_time));
-
-                    const todayStr = toISODateString(new Date());
-                    const isToday = todayStr === wd.dateStr;
-                    const isPastDay = wd.dateStr < todayStr;
-                    const now = new Date();
-                    const currentTimeStr = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+                    const dayClasses = getClassesForDate(wd.dateStr);
+                    const isToday = wd.isToday;
+                    const isPastDay = wd.isPast;
 
                     return (
                       <div
@@ -775,15 +917,9 @@ export const StudentPortalView: React.FC<StudentPortalViewProps> = ({ onNavigate
                             </div>
                           ) : (
                             dayClasses.map((cls) => {
-                              const classBookings = bookings.filter(
-                                (b) =>
-                                  b.class_id === cls.id &&
-                                  (b.status === 'confirmed' || b.status === 'attended') &&
-                                  (!b.booking_date || b.booking_date === wd.dateStr)
-                              );
+                              const classBookings = getActiveBookingsForSlot(cls.id, wd.dateStr);
                               const enrolled = classBookings.length;
-                              const availableSpots = Math.max(0, cls.max_capacity - enrolled);
-                              const isFull = availableSpots <= 0;
+                              const isFull = enrolled >= cls.max_capacity;
 
                               const isAlreadyBooked = currentStudent
                                 ? classBookings.some((b) => b.student_id === currentStudent.id)
@@ -793,7 +929,7 @@ export const StudentPortalView: React.FC<StudentPortalViewProps> = ({ onNavigate
                                 ? `${cls.instructor.first_name} ${cls.instructor.last_name || ''}`.trim()
                                 : 'Profesor Sermoa';
 
-                              const isPastTime = isPastDay || (isToday && cls.start_time < currentTimeStr);
+                              const isPastTime = isSlotPastOrStartedAR(wd.dateStr, cls.start_time);
 
                               return (
                                 <div
@@ -817,7 +953,7 @@ export const StudentPortalView: React.FC<StudentPortalViewProps> = ({ onNavigate
                                           : 'bg-[#eaede7] text-[#5E612B]'
                                         }`}
                                     >
-                                      {isPastTime ? 'Finalizado' : isFull ? 'Sin cupos' : `${availableSpots} cupos`}
+                                      {isPastTime ? 'Finalizado' : `${enrolled}/${cls.max_capacity} cupos`}
                                     </span>
                                   </div>
 
@@ -864,23 +1000,12 @@ export const StudentPortalView: React.FC<StudentPortalViewProps> = ({ onNavigate
               {scheduleViewMode === 'list' && (
                 <div className="space-y-4 animate-fade-in">
                   {businessWeekDays.map((wd) => {
-                    const dIndex = wd.date.getDay();
-                    const dayClasses = filteredScheduleClasses
-                      .filter((c) => {
-                        if (c.day_of_week !== dIndex) return false;
-                        if (!c.is_recurring && c.date !== wd.dateStr) return false;
-                        return true;
-                      })
-                      .sort((a, b) => a.start_time.localeCompare(b.start_time));
-
-                    const todayStr = toISODateString(new Date());
-                    const isToday = todayStr === wd.dateStr;
-                    const isPastDay = wd.dateStr < todayStr;
-                    const now = new Date();
-                    const currentTimeStr = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+                    const dayClasses = getClassesForDate(wd.dateStr);
+                    const isToday = wd.isToday;
+                    const isPastDay = wd.isPast;
                     const defaultCollapsed = isPastDay;
                     const isCollapsed = collapsedDays[wd.dateStr] !== undefined ? collapsedDays[wd.dateStr] : defaultCollapsed;
-                    const monthName = wd.date.toLocaleString('es-ES', { month: 'long' });
+                    const monthName = wd.monthName;
 
                     return (
                       <div
@@ -942,15 +1067,9 @@ export const StudentPortalView: React.FC<StudentPortalViewProps> = ({ onNavigate
                             {dayClasses.length > 0 ? (
                               dayClasses.map((cls) => {
                                 const cellDateStr = wd.dateStr;
-                                const classBookings = bookings.filter(
-                                  (b) =>
-                                    b.class_id === cls.id &&
-                                    (b.status === 'confirmed' || b.status === 'attended') &&
-                                    (b.booking_date === cellDateStr || !b.booking_date)
-                                );
+                                const classBookings = getActiveBookingsForSlot(cls.id, cellDateStr);
                                 const enrolledCount = classBookings.length;
-                                const availableSpots = Math.max(0, cls.max_capacity - enrolledCount);
-                                const isFull = availableSpots <= 0;
+                                const isFull = enrolledCount >= cls.max_capacity;
 
                                 // Verificar si este alumno ya está inscripto
                                 const isAlreadyBooked = currentStudent
@@ -961,7 +1080,7 @@ export const StudentPortalView: React.FC<StudentPortalViewProps> = ({ onNavigate
                                   ? `${cls.instructor.first_name} ${cls.instructor.last_name || ''}`.trim()
                                   : 'Profesor Sermoa';
 
-                                const isPastTime = isPastDay || (isToday && cls.start_time < currentTimeStr);
+                                const isPastTime = isSlotPastOrStartedAR(cellDateStr, cls.start_time);
 
                                 return (
                                   <div
@@ -1001,7 +1120,7 @@ export const StudentPortalView: React.FC<StudentPortalViewProps> = ({ onNavigate
 
                                     {/* Derecha: Cupos y Botón Reservar / Estado */}
                                     <div className="flex items-center justify-between sm:justify-end space-x-3 shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-[#E8D5B5]/50">
-                                      {/* Cupos disponibles */}
+                                      {/* Cupos ocupados / capacidad total */}
                                       <span
                                         className={`text-xs font-extrabold px-2.5 py-1 rounded-full border ${isPastTime
                                           ? 'bg-slate-100 border-slate-200 text-slate-400'
@@ -1010,7 +1129,7 @@ export const StudentPortalView: React.FC<StudentPortalViewProps> = ({ onNavigate
                                             : 'bg-[#eaede7] border-[#cadbcd] text-[#5E612B]'
                                           }`}
                                       >
-                                        {isPastTime ? 'Finalizado' : isFull ? 'Sin cupos disponibles' : `${availableSpots}/${cls.max_capacity} cupos`}
+                                        {isPastTime ? 'Finalizado' : `${enrolledCount}/${cls.max_capacity} cupos`}
                                       </span>
 
                                       {/* Botón de Acción */}
@@ -1101,6 +1220,7 @@ export const StudentPortalView: React.FC<StudentPortalViewProps> = ({ onNavigate
               onLogout={handleLogout}
               onGoToPayments={() => setActiveTab('my_payments')}
               onOpenBuyPack={() => setIsBuyPackOpen(true)}
+              onGoToBookings={() => setActiveTab('my_bookings')}
             />
           )}
 
@@ -1297,9 +1417,14 @@ export const StudentPortalView: React.FC<StudentPortalViewProps> = ({ onNavigate
               id: 'my_bookings',
               label: 'Mis Turnos',
               icon: Clock,
-              badge: currentStudent ? bookings.filter((b) => b.student_id === currentStudent.id && b.status === 'confirmed').length : undefined,
+              badge: currentStudent
+                ? bookings.filter((b) => {
+                    if (b.student_id !== currentStudent.id) return false;
+                    const cls = classes.find((c) => c.id === b.class_id);
+                    return isBookingUpcomingAR(b, cls?.start_time);
+                  }).length
+                : undefined,
             },
-            { id: 'my_routines', label: 'Mi Rutina', icon: Dumbbell },
             { id: 'my_profile', label: 'Mi Perfil', icon: User },
           ].map((tab) => {
             const Icon = tab.icon;

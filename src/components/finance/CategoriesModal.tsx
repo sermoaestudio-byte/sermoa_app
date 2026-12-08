@@ -47,22 +47,22 @@ export const CategoriesModal: React.FC<CategoriesModalProps> = ({ isOpen, onClos
   };
 
   return createPortal(
-    <div className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-4 bg-slate-950/60 backdrop-blur-xs animate-fade-in overflow-y-auto">
-      <div className="bg-white rounded-3xl max-w-md w-full max-h-[88vh] shadow-2xl border border-slate-100 flex flex-col my-auto overflow-hidden text-left">
+    <div className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-4 bg-[#44261B]/60 backdrop-blur-xs animate-fade-in overflow-y-auto">
+      <div className="bg-white rounded-3xl max-w-md w-full max-h-[88vh] shadow-2xl border border-[#E8D5B5] flex flex-col my-auto overflow-hidden text-left">
         
         {/* Header */}
-        <div className="p-5 sm:p-6 border-b border-slate-100 flex items-center justify-between bg-slate-50/50 shrink-0">
+        <div className="p-5 sm:p-6 border-b border-[#E8D5B5] flex items-center justify-between bg-[#FAF8F5] shrink-0">
           <div className="flex items-center space-x-2.5">
-            <div className="w-8 h-8 rounded-xl bg-brand-50 text-brand-700 flex items-center justify-center">
+            <div className="w-8 h-8 rounded-xl bg-[#F4E8D1] border border-[#E8D5B5] text-[#5E612B] flex items-center justify-center">
               <Tag className="w-4 h-4" />
             </div>
-            <h3 className="text-base font-black text-slate-900 leading-tight">
+            <h3 className="text-base font-black text-[#44261B] leading-tight">
               Categorías
             </h3>
           </div>
           <button
             onClick={onClose}
-            className="p-2 text-slate-400 hover:text-slate-700 rounded-full hover:bg-slate-100 transition-colors"
+            className="p-2 text-[#A68D74] hover:text-[#44261B] rounded-full hover:bg-[#F4E8D1] transition-colors cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
@@ -71,24 +71,24 @@ export const CategoriesModal: React.FC<CategoriesModalProps> = ({ isOpen, onClos
         {/* Content Body */}
         <div className="p-6 space-y-6 overflow-y-auto flex-1 min-h-0 text-xs">
           
-          <p className="text-slate-500 text-[11px] leading-relaxed">
+          <p className="text-[#A68D74] text-[11px] leading-relaxed">
             Organiza ingresos y gastos por categoría. Puedes crear categorías propias y archivar las que no uses.
           </p>
 
           {/* Create Category Form */}
-          <form onSubmit={handleAddCategory} className="space-y-3 bg-slate-50 p-3.5 rounded-2xl border border-slate-200/80">
+          <form onSubmit={handleAddCategory} className="space-y-3 bg-[#FAF8F5] p-3.5 rounded-2xl border border-[#E8D5B5]">
             <div className="flex flex-col sm:flex-row gap-2">
               <input
                 type="text"
                 placeholder="Nueva categoría..."
                 value={newCatName}
                 onChange={(e) => setNewCatName(e.target.value)}
-                className="flex-1 px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-brand-500"
+                className="flex-1 px-3 py-2 bg-white border border-[#E8D5B5] rounded-xl text-xs font-semibold text-[#44261B] placeholder-[#A68D74]/70 focus:outline-none focus:ring-2 focus:ring-[#5E612B]"
               />
               <select
                 value={newCatType}
                 onChange={(e) => setNewCatType(e.target.value as PaymentType)}
-                className="px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-700 focus:outline-none"
+                className="px-3 py-2 bg-white border border-[#E8D5B5] rounded-xl text-xs font-bold text-[#44261B] focus:outline-none focus:ring-2 focus:ring-[#5E612B]"
               >
                 <option value="expense">Gasto</option>
                 <option value="income">Ingreso</option>
@@ -96,7 +96,7 @@ export const CategoriesModal: React.FC<CategoriesModalProps> = ({ isOpen, onClos
               <button
                 type="submit"
                 disabled={!newCatName.trim()}
-                className="px-4 py-2 bg-brand-olive hover:bg-brand-darkolive disabled:opacity-50 text-white font-extrabold text-xs rounded-xl shadow-xs transition-all flex items-center justify-center space-x-1 shrink-0"
+                className="px-4 py-2 bg-[#5E612B] hover:bg-[#44261B] disabled:opacity-50 text-[#F4E8D1] font-extrabold text-xs rounded-xl shadow-xs transition-all flex items-center justify-center space-x-1 shrink-0 cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>Agregar</span>
@@ -105,14 +105,14 @@ export const CategoriesModal: React.FC<CategoriesModalProps> = ({ isOpen, onClos
 
             {/* Color Palette Selector */}
             <div className="flex items-center space-x-1.5 pt-1">
-              <span className="text-[10px] text-slate-400 font-bold mr-1">Color:</span>
+              <span className="text-[10px] text-[#A68D74] font-bold mr-1">Color:</span>
               {PALETTE_COLORS.map((c) => (
                 <button
                   key={c}
                   type="button"
                   onClick={() => setSelectedColor(c)}
-                  className={`w-4 h-4 rounded-full transition-transform ${
-                    selectedColor === c ? 'scale-125 ring-2 ring-slate-800 ring-offset-1' : 'hover:scale-110'
+                  className={`w-4 h-4 rounded-full transition-transform cursor-pointer ${
+                    selectedColor === c ? 'scale-125 ring-2 ring-[#44261B] ring-offset-1' : 'hover:scale-110'
                   }`}
                   style={{ backgroundColor: c }}
                 />
@@ -122,11 +122,11 @@ export const CategoriesModal: React.FC<CategoriesModalProps> = ({ isOpen, onClos
 
           {/* List of Created Categories */}
           <div>
-            <h4 className="font-extrabold text-slate-900 text-xs mb-3">
+            <h4 className="font-extrabold text-[#44261B] text-xs mb-3">
               Categorías creadas:
             </h4>
 
-            <div className="divide-y divide-slate-100">
+            <div className="divide-y divide-[#E8D5B5]/60">
               {financialCategories.map((cat: FinancialCategory) => (
                 <div
                   key={cat.id}
@@ -137,16 +137,16 @@ export const CategoriesModal: React.FC<CategoriesModalProps> = ({ isOpen, onClos
                   <div className="flex items-center space-x-3">
                     <div
                       className="w-2.5 h-2.5 rounded-full shrink-0"
-                      style={{ backgroundColor: cat.color || '#6366f1' }}
+                      style={{ backgroundColor: cat.color || '#5E612B' }}
                     />
-                    <span className="font-extrabold text-slate-800 text-xs">
+                    <span className="font-extrabold text-[#44261B] text-xs">
                       {cat.name}
                     </span>
                     <span
                       className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${
                         cat.type === 'income'
-                          ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                          : 'bg-slate-100 text-slate-600 border border-slate-200'
+                          ? 'bg-[#eaede7] text-[#5E612B] border border-[#cadbcd]'
+                          : 'bg-[#F4E8D1] text-[#C18749] border border-[#E8D5B5]'
                       }`}
                     >
                       {cat.type === 'income' ? 'Ingreso' : 'Gasto'}
@@ -159,7 +159,7 @@ export const CategoriesModal: React.FC<CategoriesModalProps> = ({ isOpen, onClos
                       type="button"
                       onClick={() => toggleFinancialCategory(cat.id)}
                       className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-                        cat.is_active ? 'bg-brand-olive' : 'bg-slate-300'
+                        cat.is_active ? 'bg-[#5E612B]' : 'bg-[#E8D5B5]'
                       }`}
                     >
                       <span
@@ -173,7 +173,7 @@ export const CategoriesModal: React.FC<CategoriesModalProps> = ({ isOpen, onClos
                     <button
                       type="button"
                       onClick={() => deleteFinancialCategory(cat.id)}
-                      className="opacity-0 group-hover:opacity-100 p-1 text-slate-300 hover:text-rose-600 rounded-md transition-opacity"
+                      className="opacity-0 group-hover:opacity-100 p-1 text-[#A68D74] hover:text-[#B74E2A] rounded-md transition-opacity cursor-pointer"
                       title="Eliminar categoría"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
@@ -187,11 +187,11 @@ export const CategoriesModal: React.FC<CategoriesModalProps> = ({ isOpen, onClos
         </div>
 
         {/* Pinned Footer */}
-        <div className="p-4 border-t border-slate-100 bg-slate-50 flex items-center justify-end shrink-0">
+        <div className="p-4 border-t border-[#E8D5B5] bg-[#FAF8F5] flex items-center justify-end shrink-0">
           <button
             type="button"
             onClick={onClose}
-            className="px-5 py-2 rounded-xl bg-slate-900 hover:bg-black text-white text-xs font-extrabold shadow-sm transition-all"
+            className="px-5 py-2 rounded-xl bg-[#5E612B] hover:bg-[#44261B] text-[#F4E8D1] text-xs font-extrabold shadow-xs transition-all cursor-pointer"
           >
             Listo
           </button>

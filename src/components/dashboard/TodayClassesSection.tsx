@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Calendar,
   Clock,
@@ -8,6 +8,8 @@ import {
   MapPin,
   ChevronDown,
   ChevronUp,
+  ChevronLeft,
+  ChevronRight,
   UserCheck,
   AlertCircle,
   Sparkles,
@@ -16,8 +18,30 @@ import {
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { useStudioStore } from '../../store/studioStore';
-import { toISODateString } from '../../utils/date';
+import {
+  toISODateString,
+  getTodayArgentinaISO,
+  getDayOfWeekFromISODate,
+  getArgentinaWeekDates,
+  addDaysToISODate,
+  doesClassOccurOnDate,
+  isActiveBookingStatus,
+  formatToDMY,
+  formatFriendlyDate,
+} from '../../utils/date';
 import { Booking, ClassSchedule, Profile, AttendanceRecord } from '../../types';
+
+/**
+ * Determina la fecha laboral inicial del selector semanal del profesor (Lunes a Viernes).
+ * Si la fecha real de Argentina cae sábado o domingo, apunta automáticamente al lunes
+ * de la próxima semana laboral sin modificar la fecha actual real del sistema.
+ */
+function getInstructorWorkdayDateStr(todayIso: string): string {
+  const dow = getDayOfWeekFromISODate(todayIso);
+  if (dow === 6) return addDaysToISODate(todayIso, 2);
+  if (dow === 0) return addDaysToISODate(todayIso, 1);
+  return todayIso;
+}
 
 interface TodayClassesSectionProps {
   onNavigate: (view: string) => void;
@@ -25,6 +49,7 @@ interface TodayClassesSectionProps {
 
 export const TodayClassesSection: React.FC<TodayClassesSectionProps> = ({ onNavigate }) => {
   const {
+    studio,
     getEnrichedClasses,
     bookings,
     profiles,
@@ -35,41 +60,130 @@ export const TodayClassesSection: React.FC<TodayClassesSectionProps> = ({ onNavi
     currentRole
   } = useStudioStore();
 
-  const todayStr = toISODateString(new Date());
+  const isInstructor = currentRole === 'instructor';
+  const todayStr = getTodayArgentinaISO();
+  const defaultInstructorDateStr = isInstructor ? getInstructorWorkdayDateStr(todayStr) : todayStr;
+
+  // Identificación estricta del profesor autenticado
+  const activeInstructor = isInstructor && currentUser?.role === 'instructor' ? currentUser : null;
+  const activeInstructorId = activeInstructor?.id || '';
+  const activeStudioId = activeInstructor?.studio_id || '';
+
+  // Identificación estricta del estudio para el perfil Administrador (si falta, no incluye clases ajenas)
+  const adminStudioId = !isInstructor ? (currentUser?.studio_id || studio?.id || '') : '';
 
   const [selectedBranchId, setSelectedBranchId] = useState<string>('');
-
-  // Clases de hoy filtradas por sede y ordenadas por horario
-  const allClassesToday = getEnrichedClasses()
-    .filter((c: ClassSchedule) => {
-      if (c.is_cancelled) return false;
-      if (!c.is_recurring && c.date !== todayStr) return false;
-      if (c.is_recurring && c.day_of_week !== new Date().getDay()) return false;
-      if (selectedBranchId && c.branch_id !== selectedBranchId) return false;
-      return true;
-    })
-    .sort((a, b) => a.start_time.localeCompare(b.start_time));
-
-  // Estado para la clase seleccionada / expandida
-  const [selectedClassId, setSelectedClassId] = useState<string>(allClassesToday[0]?.id || '');
-  const [expandedStudents, setExpandedStudents] = useState<boolean>(true);
-
-  const activeClass = allClassesToday.find((c) => c.id === selectedClassId) || allClassesToday[0];
-  const activeBranch = branches.find((b) => b.id === activeClass?.branch_id);
-
-  // Reservas confirmadas / activas de la clase seleccionada para hoy
-  const activeClassBookings = bookings.filter(
-    (b: Booking) =>
-      b.class_id === activeClass?.id &&
-      (b.booking_date === todayStr || !b.booking_date) &&
-      b.status !== 'cancelled_by_user' &&
-      b.status !== 'cancelled_by_admin'
+  const [selectedInstructorId, setSelectedInstructorId] = useState<string>('');
+  const [selectedDateStr, setSelectedDateStr] = useState<string>(() =>
+    getInstructorWorkdayDateStr(getTodayArgentinaISO())
   );
 
-  // Total de alumnos presentes hoy en todas las clases
-  const todayAttendances = (attendances || []).filter(
-    (a: AttendanceRecord) => a.timestamp?.startsWith(todayStr)
+  const effectiveDateStr = isInstructor ? selectedDateStr : todayStr;
+  const isViewingToday = effectiveDateStr === todayStr;
+  const isAtDefaultDate = selectedDateStr === defaultInstructorDateStr;
+  const weekDays = isInstructor ? getArgentinaWeekDates(selectedDateStr).slice(0, 5) : [];
+
+  const enrichedClasses = getEnrichedClasses();
+
+  // Profesores reales del estudio para filtro exclusivo del perfil Administrador
+  const adminClassInstructorIds = new Set(
+    !isInstructor && adminStudioId
+      ? enrichedClasses
+          .filter(
+            (c: ClassSchedule) =>
+              !c.is_cancelled &&
+              c.is_active !== false &&
+              c.studio_id === adminStudioId
+          )
+          .map((c: ClassSchedule) => c.instructor_id)
+          .filter(Boolean)
+      : []
   );
+  const adminInstructors = !isInstructor && adminStudioId
+    ? profiles.filter(
+        (p) =>
+          p.studio_id === adminStudioId &&
+          (p.role === 'instructor' || p.is_instructor || adminClassInstructorIds.has(p.id))
+      )
+    : [];
+
+  // Clases asignadas al profesor autenticado dentro de su estudio
+  const instructorBaseClasses = isInstructor
+    ? activeInstructorId
+      ? enrichedClasses.filter(
+          (c: ClassSchedule) =>
+            !c.is_cancelled &&
+            c.is_active !== false &&
+            c.instructor_id === activeInstructorId &&
+            (!activeStudioId || c.studio_id === activeStudioId)
+        )
+      : []
+    : [];
+
+  const instructorClassIds = new Set(instructorBaseClasses.map((c) => c.id));
+
+  // Clases del día filtradas por estudio, profesor y sede, ordenadas cronológicamente
+  const allClassesToday = isInstructor
+    ? instructorBaseClasses
+        .filter((c: ClassSchedule) => {
+          if (!doesClassOccurOnDate(c, selectedDateStr)) return false;
+          if (selectedBranchId && c.branch_id !== selectedBranchId) return false;
+          return true;
+        })
+        .sort((a, b) => a.start_time.localeCompare(b.start_time))
+    : adminStudioId
+      ? enrichedClasses
+          .filter((c: ClassSchedule) => {
+            if (c.studio_id !== adminStudioId) return false;
+            if (!doesClassOccurOnDate(c, todayStr)) return false;
+            if (selectedBranchId && c.branch_id !== selectedBranchId) return false;
+            if (selectedInstructorId && c.instructor_id !== selectedInstructorId) return false;
+            return true;
+          })
+          .sort((a, b) => a.start_time.localeCompare(b.start_time))
+      : [];
+
+  // Todas las tarjetas inician contraídas por defecto ('') al ingresar (Administrador y Profesor)
+  const [selectedClassId, setSelectedClassId] = useState<string>('');
+
+  useEffect(() => {
+    if (isInstructor) {
+      setSelectedClassId('');
+      setSelectedDateStr(getInstructorWorkdayDateStr(getTodayArgentinaISO()));
+    }
+  }, [isInstructor, activeInstructorId]);
+
+  const handleSelectDate = (dateStr: string) => {
+    setSelectedDateStr(dateStr);
+    setSelectedClassId('');
+  };
+
+  const handlePrevWeek = () => {
+    setSelectedDateStr((prev) => addDaysToISODate(prev, -7));
+    setSelectedClassId('');
+  };
+
+  const handleNextWeek = () => {
+    setSelectedDateStr((prev) => addDaysToISODate(prev, 7));
+    setSelectedClassId('');
+  };
+
+  const handleGoToToday = () => {
+    setSelectedDateStr(defaultInstructorDateStr);
+    setSelectedClassId('');
+  };
+
+  // Total de alumnos presentes hoy (en profesor: estrictamente de sus clases, presentes/tarde y fecha Argentina)
+  const todayAttendances = (attendances || []).filter((a: AttendanceRecord) => {
+    if (!a.timestamp) return false;
+    if (isInstructor) {
+      if (!instructorClassIds.has(a.class_id)) return false;
+      if (a.status !== 'present' && a.status !== 'late') return false;
+      const attDateAR = getTodayArgentinaISO(new Date(a.timestamp));
+      return attDateAR === todayStr;
+    }
+    return a.timestamp.startsWith(todayStr);
+  });
 
   const handleToggleAttendance = (bookingId: string, currentStatus: string) => {
     const newStatus = currentStatus === 'attended' ? 'no_show' : 'present';
@@ -83,6 +197,9 @@ export const TodayClassesSection: React.FC<TodayClassesSectionProps> = ({ onNavi
     }
   };
 
+  const weekStartLabel = weekDays[0] ? formatToDMY(weekDays[0].dateStr).slice(0, 5) : '';
+  const weekEndLabel = weekDays[4] ? formatToDMY(weekDays[4].dateStr).slice(0, 5) : '';
+
   return (
     <section className="space-y-6 mb-10">
       
@@ -94,57 +211,196 @@ export const TodayClassesSection: React.FC<TodayClassesSectionProps> = ({ onNavi
               <Calendar className="w-4 h-4 text-[#5E612B]" />
               <span>Turnos Programados</span>
             </div>
-            <h2 className="text-xl sm:text-2xl font-black text-[#44261B] tracking-tight flex items-center gap-2">
-              CLASES DE HOY
+            <h2 className="text-xl sm:text-2xl font-black text-[#44261B] tracking-tight flex flex-wrap items-center gap-2">
+              {isInstructor && !isViewingToday
+                ? `CLASES DEL ${formatFriendlyDate(selectedDateStr).toUpperCase()}`
+                : 'CLASES DE HOY'}
               <span className="text-xs font-extrabold bg-[#F4E8D1] text-[#5E612B] px-2.5 py-1 rounded-full border border-[#E8D5B5]">
                 {allClassesToday.length} {allClassesToday.length === 1 ? 'clase' : 'clases'}
               </span>
             </h2>
           </div>
 
-          {/* Selector de Sucursal en dropdown exacto */}
-          {branches.length > 0 && (
-            <div className="relative inline-flex items-center bg-white border border-[#E8D5B5] hover:border-[#5E612B]/40 rounded-2xl px-3.5 py-2 shadow-2xs transition-all">
-              <Building2 className="w-4 h-4 text-[#A68D74] mr-2 shrink-0" />
-              <select
-                value={selectedBranchId}
-                onChange={(e) => setSelectedBranchId(e.target.value)}
-                className="appearance-none bg-transparent pr-7 text-xs sm:text-sm font-bold text-[#1F2933] focus:outline-none cursor-pointer"
-              >
-                <option value="">Todas las sucursales</option>
-                {branches.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.name}
-                  </option>
-                ))}
-              </select>
-              <ChevronDown className="w-4 h-4 text-[#44261B] absolute right-3 pointer-events-none" />
+          {/* Selectores de Sucursal y Profesor (Profesor exclusivo del perfil Administrador) */}
+          {(branches.length > 0 || (!isInstructor && adminInstructors.length > 0)) && (
+            <div className="flex flex-wrap items-center gap-2.5">
+              {!isInstructor && adminInstructors.length > 0 && (
+                <div className="relative inline-flex items-center bg-white border border-[#E8D5B5] hover:border-[#5E612B]/40 rounded-2xl px-3.5 py-2 shadow-2xs transition-all">
+                  <UserCheck className="w-4 h-4 text-[#A68D74] mr-2 shrink-0" />
+                  <select
+                    value={selectedInstructorId}
+                    onChange={(e) => {
+                      setSelectedInstructorId(e.target.value);
+                      setSelectedClassId('');
+                    }}
+                    className="appearance-none bg-transparent pr-7 text-xs sm:text-sm font-bold text-[#1F2933] focus:outline-none cursor-pointer"
+                  >
+                    <option value="">Todos los profesores</option>
+                    {adminInstructors.map((inst) => (
+                      <option key={inst.id} value={inst.id}>
+                        {inst.first_name} {inst.last_name}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown className="w-4 h-4 text-[#44261B] absolute right-3 pointer-events-none" />
+                </div>
+              )}
+
+              {branches.length > 0 && (
+                <div className="relative inline-flex items-center bg-white border border-[#E8D5B5] hover:border-[#5E612B]/40 rounded-2xl px-3.5 py-2 shadow-2xs transition-all">
+                  <Building2 className="w-4 h-4 text-[#A68D74] mr-2 shrink-0" />
+                  <select
+                    value={selectedBranchId}
+                    onChange={(e) => {
+                      setSelectedBranchId(e.target.value);
+                      setSelectedClassId('');
+                    }}
+                    className="appearance-none bg-transparent pr-7 text-xs sm:text-sm font-bold text-[#1F2933] focus:outline-none cursor-pointer"
+                  >
+                    <option value="">Todas las sucursales</option>
+                    {branches.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.name}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown className="w-4 h-4 text-[#44261B] absolute right-3 pointer-events-none" />
+                </div>
+              )}
             </div>
           )}
         </div>
 
+        {/* Selector semanal discreto (exclusivo del perfil Profesor, integrado a la estética Sermoa) */}
+        {isInstructor && (
+          <div className="mb-5 bg-[#FAF8F5] border border-[#E8D5B5] rounded-2xl p-3 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-extrabold text-[#A68D74] uppercase tracking-wider">
+                Semana del {weekStartLabel} al {weekEndLabel}
+              </span>
+              <div className="flex items-center space-x-1.5">
+                <button
+                  type="button"
+                  onClick={handlePrevWeek}
+                  className="p-1.5 rounded-xl bg-white border border-[#E8D5B5] hover:border-[#5E612B]/40 text-[#44261B] transition-colors cursor-pointer"
+                  title="Semana anterior"
+                >
+                  <ChevronLeft className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={handleGoToToday}
+                  disabled={isAtDefaultDate}
+                  className={`px-2.5 py-1 rounded-xl text-[11px] font-extrabold border transition-colors ${
+                    isAtDefaultDate
+                      ? 'bg-[#F4E8D1] text-[#5E612B] border-[#E8D5B5] cursor-default'
+                      : 'bg-[#5E612B] text-[#F4E8D1] border-[#5E612B] hover:bg-[#44261B] cursor-pointer'
+                  }`}
+                >
+                  Hoy
+                </button>
+                <button
+                  type="button"
+                  onClick={handleNextWeek}
+                  className="p-1.5 rounded-xl bg-white border border-[#E8D5B5] hover:border-[#5E612B]/40 text-[#44261B] transition-colors cursor-pointer"
+                  title="Semana siguiente"
+                >
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-5 gap-1.5">
+              {weekDays.map((day) => {
+                const isSelected = day.dateStr === selectedDateStr;
+                const dayClassesCount = instructorBaseClasses.filter(
+                  (c) =>
+                    doesClassOccurOnDate(c, day.dateStr) &&
+                    (!selectedBranchId || c.branch_id === selectedBranchId)
+                ).length;
+
+                return (
+                  <button
+                    key={day.dateStr}
+                    type="button"
+                    onClick={() => handleSelectDate(day.dateStr)}
+                    className={`py-2 px-1 rounded-xl border text-center transition-all cursor-pointer flex flex-col items-center justify-center relative ${
+                      isSelected
+                        ? 'bg-[#5E612B] text-[#F4E8D1] border-[#5E612B] shadow-2xs'
+                        : day.isToday
+                          ? 'bg-[#F4E8D1] text-[#44261B] border-[#C18749] ring-1 ring-[#C18749]/30'
+                          : 'bg-white text-[#44261B] border-[#E8D5B5] hover:border-[#5E612B]/40'
+                    }`}
+                  >
+                    <span
+                      className={`text-[10px] font-bold uppercase leading-none ${
+                        isSelected ? 'text-[#F4E8D1]/85' : 'text-[#A68D74]'
+                      }`}
+                    >
+                      {day.dayName}
+                    </span>
+                    <span className="text-xs sm:text-sm font-black leading-tight mt-0.5">
+                      {day.dayNumber}
+                    </span>
+                    <div className="h-2.5 flex items-center justify-center mt-0.5">
+                      {dayClassesCount > 0 ? (
+                        <span
+                          className={`text-[9px] font-black px-1.5 rounded-full leading-tight ${
+                            isSelected
+                              ? 'bg-[#F4E8D1]/20 text-[#F4E8D1]'
+                              : 'bg-[#eaede7] text-[#5E612B]'
+                          }`}
+                        >
+                          {dayClassesCount}
+                        </span>
+                      ) : day.isToday ? (
+                        <span
+                          className={`w-1.5 h-1.5 rounded-full ${
+                            isSelected ? 'bg-[#F4E8D1]' : 'bg-[#C18749]'
+                          }`}
+                        />
+                      ) : null}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
         {allClassesToday.length === 0 ? (
           <div className="text-center py-12 bg-[#FAF8F5] rounded-3xl border border-dashed border-[#E8D5B5]">
             <Calendar className="w-12 h-12 text-[#A68D74] mx-auto mb-3 opacity-60" />
-            <h3 className="font-extrabold text-[#44261B] text-base">No hay turnos programados para hoy</h3>
+            <h3 className="font-extrabold text-[#44261B] text-base">
+              {isInstructor && !isViewingToday
+                ? `No tienes clases programadas para el ${formatToDMY(selectedDateStr)}`
+                : 'No hay turnos programados para hoy'}
+            </h3>
             <p className="text-xs text-[#A68D74] mt-1 max-w-sm mx-auto">
-              No tienes clases asignadas en el día de hoy. Puedes consultar el calendario para ver los próximos días.
+              {isInstructor
+                ? 'No tienes clases asignadas para esta fecha. Puedes seleccionar otro día o navegar entre semanas arriba.'
+                : 'No tienes clases asignadas en el día de hoy. Puedes consultar el calendario para ver los próximos días.'}
             </p>
           </div>
         ) : (
           <div className="space-y-4">
             {allClassesToday.map((cls) => {
-              const isSelected = cls.id === activeClass?.id;
-              const clsBookings = bookings.filter(
-                (b) =>
-                  b.class_id === cls.id &&
-                  (b.booking_date === todayStr || !b.booking_date) &&
-                  b.status !== 'cancelled_by_user' &&
-                  b.status !== 'cancelled_by_admin'
-              );
+              const clsBookings = isInstructor
+                ? bookings.filter(
+                    (b) =>
+                      b.class_id === cls.id &&
+                      b.booking_date?.split('T')[0] === selectedDateStr &&
+                      isActiveBookingStatus(b.status)
+                  )
+                : bookings.filter(
+                    (b) =>
+                      b.class_id === cls.id &&
+                      (b.booking_date === todayStr || !b.booking_date) &&
+                      b.status !== 'cancelled_by_user' &&
+                      b.status !== 'cancelled_by_admin'
+                  );
               const attendedCount = clsBookings.filter((b) => b.status === 'attended').length;
               const branch = branches.find((b) => b.id === cls.branch_id);
-              const instructor = profiles.find((p) => p.id === cls.instructor_id);
               const isExpanded = selectedClassId === cls.id;
 
               return (
@@ -173,16 +429,25 @@ export const TodayClassesSection: React.FC<TodayClassesSectionProps> = ({ onNavi
                       </div>
 
                       {/* Title & Metadata */}
-                      <div className="min-w-0 space-y-1.5">
-                        <div className="flex flex-wrap items-center gap-2">
+                      {isInstructor ? (
+                        <div className="min-w-0 space-y-1">
+                          <h3 className="font-black text-base sm:text-lg text-[#44261B] tracking-tight truncate">
+                            {cls.title}
+                          </h3>
+                          {branch && (
+                            <div className="flex items-center space-x-1.5 text-xs text-[#A68D74] font-semibold">
+                              <MapPin className="w-3.5 h-3.5 text-[#C18749] shrink-0" />
+                              <span className="truncate">{branch.name}</span>
+                            </div>
+                          )}
+                        </div>
+                      ) : (
+                        <div className="min-w-0 space-y-1.5">
                           <h3 className="font-black text-base sm:text-lg text-[#44261B] tracking-tight">
                             {cls.title}
                           </h3>
-                          <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#eaede7] text-[#5E612B] border border-[#cadbcd]">
-                            {cls.title}
-                          </span>
                         </div>
-                      </div>
+                      )}
                     </div>
 
                     {/* Right side stats pill and expand chevron */}
@@ -286,7 +551,7 @@ export const TodayClassesSection: React.FC<TodayClassesSectionProps> = ({ onNavi
                                 <button
                                   onClick={(e) => {
                                     e.stopPropagation();
-                                    handleToggleAttendance(b.id, b.status);
+                                    handleToggleAttendance(b.id, isAttended ? 'attended' : b.status);
                                   }}
                                   className={`px-3 py-1.5 rounded-xl text-xs font-extrabold flex items-center space-x-1.5 transition-all shrink-0 cursor-pointer ${
                                     isAttended
@@ -353,7 +618,15 @@ export const TodayClassesSection: React.FC<TodayClassesSectionProps> = ({ onNavi
             {todayAttendances.map((att: AttendanceRecord) => {
               const student = profiles.find((p) => p.id === att.student_id);
               const cls = getEnrichedClasses().find((c) => c.id === att.class_id);
-              const time = att.timestamp ? new Date(att.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '--:--';
+              const time = att.timestamp
+                ? isInstructor
+                  ? new Date(att.timestamp).toLocaleTimeString('es-AR', {
+                      timeZone: 'America/Argentina/Buenos_Aires',
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })
+                  : new Date(att.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+                : '--:--';
 
               return (
                 <div

@@ -32,7 +32,7 @@ interface RoutinesViewProps {
 }
 
 export const RoutinesView: React.FC<RoutinesViewProps> = ({ onNavigate }) => {
-  const { routines, profiles, activities, deleteRoutine } = useStudioStore();
+  const { routines, profiles, activities, deleteRoutine, currentRole } = useStudioStore();
 
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedLevel, setSelectedLevel] = useState<string>('all');
@@ -100,6 +100,38 @@ export const RoutinesView: React.FC<RoutinesViewProps> = ({ onNavigate }) => {
     const message = `🏋️ *PLAN DE ENTRENAMIENTO SERMOA*\n\n📋 *Rutina:* ${routine.title}\n🎯 *Objetivo:* ${routine.goal}\n⏱️ *Duración:* ${routine.duration_minutes || 45} min • ${routine.days_per_week || 2} días/sem\n\n¡Consulta tus ejercicios desde la app de Sermoa! 💪`;
     openWhatsApp(targetPhone, message);
   };
+
+  // Pantalla temporal "Próximamente" exclusiva del perfil Profesor (reversible poniendo en false)
+  const SHOW_INSTRUCTOR_ROUTINES_COMING_SOON = true;
+
+  if (currentRole === 'instructor' && SHOW_INSTRUCTOR_ROUTINES_COMING_SOON) {
+    return (
+      <div className="py-10 sm:py-16 animate-fade-in">
+        <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="bg-white rounded-3xl border border-[#E8D5B5] shadow-soft p-8 sm:p-12 text-center space-y-5">
+            <div className="w-16 h-16 rounded-3xl bg-[#F4E8D1] border border-[#E8D5B5] text-[#5E612B] flex items-center justify-center mx-auto shadow-xs">
+              <Dumbbell className="w-8 h-8" />
+            </div>
+
+            <div className="space-y-2.5">
+              <span className="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full text-[11px] font-black uppercase tracking-widest bg-[#eaede7] text-[#5E612B] border border-[#cadbcd]">
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>PRÓXIMAMENTE</span>
+              </span>
+
+              <h1 className="text-2xl sm:text-3xl font-black text-[#44261B] tracking-tight">
+                Rutinas de entrenamiento
+              </h1>
+
+              <p className="text-xs sm:text-sm text-[#A68D74] font-medium max-w-md mx-auto leading-relaxed">
+                Estamos preparando esta sección para que puedas crear y gestionar las rutinas de tus alumnos. ¡Muy pronto estará disponible!
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="py-6 sm:py-8 animate-fade-in">

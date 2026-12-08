@@ -77,7 +77,10 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
       id: 'students',
       label: 'Alumnos',
       icon: Users,
-      badge: pendingStudents.length > 0 ? pendingStudents.length : undefined,
+      badge:
+        currentRole === 'admin' && pendingStudents.length > 0
+          ? pendingStudents.length
+          : undefined,
       roles: ['admin', 'instructor'],
     },
     currentRole === 'admin'
@@ -113,13 +116,13 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
       id: 'history',
       label: 'Historial de Pagos',
       icon: Wallet,
-      roles: ['admin', 'instructor'],
+      roles: ['instructor'],
     },
     {
       id: 'instructors',
       label: 'Profesores',
       icon: UserCheck,
-      roles: ['admin', 'instructor'],
+      roles: ['admin'],
     },
     {
       id: 'branches',

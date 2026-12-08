@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import {
   X,
   Plus,
@@ -13,6 +14,7 @@ import {
 } from 'lucide-react';
 import { useStudioStore } from '../../store/studioStore';
 import { ClassSchedule } from '../../types';
+import { getTodayArgentinaISO, getDayOfWeekFromISODate } from '../../utils/date';
 
 interface CreateClassModalProps {
   onClose: () => void;
@@ -39,18 +41,18 @@ const FieldHelp: React.FC<{ text: string }> = ({ text }) => {
         onMouseEnter={() => setShow(true)}
         onMouseLeave={() => setShow(false)}
         onClick={() => setShow(!show)}
-        className="text-slate-400 hover:text-slate-600 focus:outline-none transition-colors"
+        className="text-[#A68D74] hover:text-[#44261B] focus:outline-none transition-colors cursor-pointer"
         aria-label="Ayuda"
       >
         <HelpCircle className="w-3.5 h-3.5" />
       </button>
 
       {show && (
-        <div className="absolute left-1/2 -translate-x-1/2 bottom-full mb-2 w-56 p-2.5 bg-slate-900 text-white text-[11px] font-normal leading-tight rounded-xl shadow-xl z-50 animate-fade-in pointer-events-none">
+        <div className="absolute left-1/2 -translate-x-1/2 bottom-full mb-2 w-56 p-2.5 bg-[#44261B] text-[#F4E8D1] text-[11px] font-normal leading-tight rounded-xl shadow-xl z-50 animate-fade-in pointer-events-none">
           <div className="relative">
             {text}
             {/* Arrow pointer */}
-            <div className="absolute top-full left-1/2 -translate-x-1/2 -mt-0.5 border-4 border-transparent border-t-slate-900" />
+            <div className="absolute top-full left-1/2 -translate-x-1/2 -mt-0.5 border-4 border-transparent border-t-[#44261B]" />
           </div>
         </div>
       )}
@@ -59,17 +61,35 @@ const FieldHelp: React.FC<{ text: string }> = ({ text }) => {
 };
 
 export const CreateClassModal: React.FC<CreateClassModalProps> = ({ onClose }) => {
-  const { branches, profiles, activities, createClassesBatch } = useStudioStore();
-  const instructors = profiles.filter((p) => p.role === 'instructor' || p.is_instructor);
+  const { branches, profiles, activities, createClassesBatch, currentRole, currentUser } = useStudioStore();
+  const isInstructor = currentRole === 'instructor';
+  const activeInstructor = isInstructor && currentUser?.role === 'instructor' ? currentUser : null;
+  const activeInstructorId = activeInstructor?.id || '';
+
+  const instructors = isInstructor
+    ? activeInstructor
+      ? [activeInstructor]
+      : []
+    : profiles.filter((p) => p.role === 'instructor' || p.is_instructor);
 
   // 1. Tipo de Clase
   const [classType, setClassType] = useState<'recurring' | 'single'>('recurring');
-  const [singleDate, setSingleDate] = useState(new Date().toISOString().split('T')[0]);
+  const [singleDate, setSingleDate] = useState(() =>
+    isInstructor ? getTodayArgentinaISO() : new Date().toISOString().split('T')[0]
+  );
 
   // 2. Sucursal & Profesor
   const [branchId, setBranchId] = useState(branches[0]?.id || '');
-  const [instructorId, setInstructorId] = useState(instructors[0]?.id || '');
+  const [instructorId, setInstructorId] = useState(
+    isInstructor ? activeInstructorId : (instructors[0]?.id || '')
+  );
   const [activityId, setActivityId] = useState(activities[0]?.id || '');
+
+  useEffect(() => {
+    if (isInstructor) {
+      setInstructorId(activeInstructorId);
+    }
+  }, [isInstructor, activeInstructorId]);
 
   // 3. Rango de Fechas & Feriados
   const [startDate, setStartDate] = useState('');
@@ -180,6 +200,12 @@ export const CreateClassModal: React.FC<CreateClassModalProps> = ({ onClose }) =
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
 
+    if (isInstructor && !activeInstructorId) {
+      return;
+    }
+
+    const effectiveInstructorId = isInstructor ? activeInstructorId : instructorId;
+
     if (classType === 'recurring' && (startDate || endDate) && (!startDate || !endDate)) {
       alert('Debes completar tanto la Fecha Inicial como la Fecha Final para crear un rango. Si deseas crear clases infinitas, deja ambos campos vacíos.');
       return;
@@ -235,7 +261,7 @@ export const CreateClassModal: React.FC<CreateClassModalProps> = ({ onClose }) =
             activity_id: activityId,
             branch_id: branchId,
             room_id: roomId,
-            instructor_id: instructorId,
+            instructor_id: effectiveInstructorId,
             day_of_week: dIndex,
             start_time: start,
             end_time: end,
@@ -255,7 +281,9 @@ export const CreateClassModal: React.FC<CreateClassModalProps> = ({ onClose }) =
       const startTotal = startH * 60 + startM;
       const endTotal = endH * 60 + endM;
 
-      const days = classType === 'single' ? [new Date(singleDate + 'T12:00:00').getDay()] : selectedDays;
+      const days = classType === 'single'
+        ? [isInstructor ? getDayOfWeekFromISODate(singleDate) : new Date(singleDate + 'T12:00:00').getDay()]
+        : selectedDays;
 
       const duration = Number(classDurationMinutes) || 60;
       for (let curr = startTotal; curr + duration <= endTotal; curr += duration) {
@@ -275,7 +303,7 @@ export const CreateClassModal: React.FC<CreateClassModalProps> = ({ onClose }) =
               activity_id: activityId,
               branch_id: branchId,
               room_id: roomId,
-              instructor_id: instructorId,
+              instructor_id: effectiveInstructorId,
               day_of_week: dIndex,
               start_time: start,
               end_time: end,
@@ -290,7 +318,9 @@ export const CreateClassModal: React.FC<CreateClassModalProps> = ({ onClose }) =
       }
     } else {
       // Manual slots across selected days
-      const days = classType === 'single' ? [new Date(singleDate + 'T12:00:00').getDay()] : selectedDays;
+      const days = classType === 'single'
+        ? [isInstructor ? getDayOfWeekFromISODate(singleDate) : new Date(singleDate + 'T12:00:00').getDay()]
+        : selectedDays;
 
       for (const slot of manualSlots) {
         for (const dIndex of days) {
@@ -301,7 +331,7 @@ export const CreateClassModal: React.FC<CreateClassModalProps> = ({ onClose }) =
               activity_id: activityId,
               branch_id: branchId,
               room_id: roomId,
-              instructor_id: instructorId,
+              instructor_id: effectiveInstructorId,
               day_of_week: dIndex,
               start_time: slot.startTime,
               end_time: slot.endTime,
@@ -325,286 +355,457 @@ export const CreateClassModal: React.FC<CreateClassModalProps> = ({ onClose }) =
     onClose();
   };
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs animate-fade-in">
-      <div className="bg-white rounded-3xl max-w-2xl w-full max-h-[92vh] overflow-y-auto shadow-2xl border border-slate-100 flex flex-col">
-        
-        {/* Modal Header */}
-        <div className="px-6 py-5 border-b border-slate-100 flex items-center justify-between sticky top-0 bg-white z-20">
-          <h3 className="text-xl font-extrabold text-slate-900 tracking-tight">
+  // Bloquear scroll del fondo mientras el modal está abierto
+  useEffect(() => {
+    const prevBodyOverflow = document.body.style.overflow;
+    const prevHtmlOverflow = document.documentElement.style.overflow;
+    document.body.style.overflow = 'hidden';
+    document.documentElement.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevBodyOverflow;
+      document.documentElement.style.overflow = prevHtmlOverflow;
+    };
+  }, []);
+
+  if (isInstructor && !activeInstructorId) return null;
+
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[9999] flex items-center justify-center p-2.5 sm:p-4 bg-[#44261B]/60 backdrop-blur-xs overflow-hidden overscroll-contain animate-fade-in"
+      onClick={onClose}
+    >
+      <div
+        className="bg-white rounded-3xl max-w-2xl w-full max-h-[90dvh] sm:max-h-[88vh] shadow-2xl border border-[#E8D5B5] flex flex-col overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Modal Header (fijo) */}
+        <div className="px-5 sm:px-6 py-4 border-b border-[#E8D5B5] flex items-center justify-between bg-[#FAF8F5] shrink-0">
+          <h3 className="text-lg sm:text-xl font-extrabold text-[#44261B] tracking-tight">
             Nueva Clase
           </h3>
           <button
+            type="button"
             onClick={onClose}
-            className="p-2 text-slate-400 hover:text-slate-700 rounded-full hover:bg-slate-100 transition-colors"
+            className="p-2 text-[#A68D74] hover:text-[#44261B] rounded-full hover:bg-[#F4E8D1] transition-colors cursor-pointer"
+            aria-label="Cerrar"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        {/* Modal Form */}
-        <form onSubmit={handleSubmit} className="p-6 space-y-6 flex-1 text-xs">
-          
-          {/* 1. Tipo de Clase (Radio Buttons) */}
-          <div>
-            <label className="block font-bold text-slate-700 mb-2">
-              <span className="text-rose-500 mr-1">*</span>Tipo de Clase
-            </label>
-            <div className="flex items-center space-x-6">
-              <label className="flex items-center space-x-2 cursor-pointer font-semibold text-slate-800">
-                <input
-                  type="radio"
-                  name="classType"
-                  value="recurring"
-                  checked={classType === 'recurring'}
-                  onChange={() => setClassType('recurring')}
-                  className="w-4 h-4 text-brand-olive focus:ring-brand-olive"
-                />
-                <span>Clase Recurrente</span>
+        {/* Modal Form: cuerpo scrolleable + pie fijo */}
+        <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0 overflow-hidden">
+          <div className="px-5 sm:px-6 py-4 space-y-4 flex-1 min-h-0 overflow-y-auto overscroll-contain text-xs">
+            {/* 1. Tipo de Clase (Radio Buttons) */}
+            <div>
+              <label className="block font-bold text-[#44261B] mb-1.5">
+                <span className="text-[#B74E2A] mr-1">*</span>Tipo de Clase
               </label>
+              <div className="flex flex-wrap items-center gap-5">
+                <label className="flex items-center space-x-2 cursor-pointer font-semibold text-[#44261B]">
+                  <input
+                    type="radio"
+                    name="classType"
+                    value="recurring"
+                    checked={classType === 'recurring'}
+                    onChange={() => setClassType('recurring')}
+                    className="w-4 h-4 accent-[#5E612B] focus:ring-[#5E612B]"
+                  />
+                  <span>Clase Recurrente</span>
+                </label>
 
-              <label className="flex items-center space-x-2 cursor-pointer font-semibold text-slate-800">
-                <input
-                  type="radio"
-                  name="classType"
-                  value="single"
-                  checked={classType === 'single'}
-                  onChange={() => {
-                    setClassType('single');
-                    if (scheduleMode === 'grilla') setScheduleMode('manual');
-                  }}
-                  className="w-4 h-4 text-brand-olive focus:ring-brand-olive"
-                />
-                <span>Clase Única</span>
-              </label>
+                <label className="flex items-center space-x-2 cursor-pointer font-semibold text-[#44261B]">
+                  <input
+                    type="radio"
+                    name="classType"
+                    value="single"
+                    checked={classType === 'single'}
+                    onChange={() => {
+                      setClassType('single');
+                      if (scheduleMode === 'grilla') setScheduleMode('manual');
+                    }}
+                    className="w-4 h-4 accent-[#5E612B] focus:ring-[#5E612B]"
+                  />
+                  <span>Clase Única</span>
+                </label>
+              </div>
+
+              {classType === 'single' && (
+                <div className="mt-2.5 p-3 bg-[#FAF8F5] rounded-2xl border border-[#E8D5B5] animate-fade-in max-w-xs">
+                  <label className="block text-[11px] font-bold text-[#A68D74] mb-1">
+                    Fecha de la Clase Única:
+                  </label>
+                  <input
+                    type="date"
+                    value={singleDate}
+                    onChange={(e) => setSingleDate(e.target.value)}
+                    className="w-full px-3 py-2 bg-white border border-[#E8D5B5] rounded-xl text-xs font-bold text-[#44261B] focus:outline-none focus:ring-2 focus:ring-[#5E612B]"
+                  />
+                </div>
+              )}
             </div>
 
-            {classType === 'single' && (
-              <div className="mt-3 p-3 bg-slate-50 rounded-2xl border border-slate-200/80 animate-fade-in max-w-xs">
-                <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                  Fecha de la Clase Única:
+            {/* 2. Sucursal */}
+            <div>
+              <label className="block font-bold text-[#44261B] mb-1">
+                <span className="text-[#B74E2A] mr-1">*</span>Sucursal
+              </label>
+              <select
+                value={branchId}
+                onChange={(e) => setBranchId(e.target.value)}
+                className="w-full px-3 py-2 bg-white border border-[#E8D5B5] rounded-xl text-xs font-semibold text-[#44261B] focus:outline-none focus:ring-2 focus:ring-[#5E612B]"
+              >
+                {branches.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name} ({b.address})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* 3. Profesor(es) & Disciplina */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block font-bold text-[#44261B] mb-1">
+                  <span className="text-[#B74E2A] mr-1">*</span>Profesor(es)
                 </label>
-                <input
-                  type="date"
-                  value={singleDate}
-                  onChange={(e) => setSingleDate(e.target.value)}
-                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-800"
-                />
+                <select
+                  value={isInstructor ? activeInstructorId : instructorId}
+                  disabled={isInstructor}
+                  onChange={(e) => {
+                    if (!isInstructor) setInstructorId(e.target.value);
+                  }}
+                  className={`w-full px-3 py-2 border border-[#E8D5B5] rounded-xl text-xs font-semibold text-[#44261B] focus:outline-none focus:ring-2 focus:ring-[#5E612B] ${
+                    isInstructor ? 'bg-[#FAF8F5] cursor-not-allowed text-[#A68D74]' : 'bg-white'
+                  }`}
+                >
+                  {instructors.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.first_name} {p.last_name} ({p.role === 'admin' ? 'Dueño / Instructor' : 'Staff'})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block font-bold text-[#44261B] mb-1">
+                  <span className="text-[#B74E2A] mr-1">*</span>Disciplina
+                </label>
+                <select
+                  value={activityId}
+                  onChange={(e) => {
+                    setActivityId(e.target.value);
+                    const act = activities.find((a) => a.id === e.target.value);
+                    if (act) setCommonTitle(act.name);
+                  }}
+                  className="w-full px-3 py-2 bg-white border border-[#E8D5B5] rounded-xl text-xs font-semibold text-[#44261B] focus:outline-none focus:ring-2 focus:ring-[#5E612B]"
+                >
+                  {activities.map((act) => (
+                    <option key={act.id} value={act.id}>
+                      {act.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            {/* 4. Rango de Fechas (Opcional) & Feriados */}
+            {classType === 'recurring' && (
+              <div className="space-y-2.5">
+                <div>
+                  <div className="flex items-center font-bold text-[#44261B] mb-1">
+                    <span>Rango de Fechas (Opcional)</span>
+                    <FieldHelp text="Define el período en el cual estará activa la recurrencia de estas clases. Si lo dejas vacío, se mantendrán activas indefinidamente." />
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <input
+                      type="date"
+                      placeholder="Fecha inicial"
+                      value={startDate}
+                      onChange={(e) => setStartDate(e.target.value)}
+                      className="w-full px-3 py-2 bg-white border border-[#E8D5B5] rounded-xl text-xs text-[#44261B] focus:outline-none focus:ring-2 focus:ring-[#5E612B]"
+                    />
+                    <input
+                      type="date"
+                      placeholder="Fecha final"
+                      value={endDate}
+                      onChange={(e) => setEndDate(e.target.value)}
+                      className="w-full px-3 py-2 bg-white border border-[#E8D5B5] rounded-xl text-xs text-[#44261B] focus:outline-none focus:ring-2 focus:ring-[#5E612B]"
+                    />
+                  </div>
+                </div>
+
+                {/* Incluir feriados */}
+                <label className="flex items-center space-x-2 cursor-pointer text-[#44261B] font-semibold">
+                  <input
+                    type="checkbox"
+                    checked={includeHolidays}
+                    onChange={(e) => setIncludeHolidays(e.target.checked)}
+                    className="rounded accent-[#5E612B] focus:ring-[#5E612B] w-4 h-4"
+                  />
+                  <span className="flex items-center">
+                    <span>Incluir feriados en las clases recurrentes</span>
+                    <FieldHelp text="Si está marcado, las clases recurrentes se programarán normalmente incluso los días feriados nacionales." />
+                  </span>
+                </label>
               </div>
             )}
-          </div>
 
-          {/* 2. Sucursal */}
-          <div>
-            <label className="block font-bold text-slate-700 mb-1.5">
-              <span className="text-rose-500 mr-1">*</span>Sucursal
-            </label>
-            <select
-              value={branchId}
-              onChange={(e) => setBranchId(e.target.value)}
-              className="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-brand-500"
-            >
-              {branches.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.name} ({b.address})
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {/* 3. Profesor(es) & Disciplina */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block font-bold text-slate-700 mb-1.5">
-                <span className="text-rose-500 mr-1">*</span>Profesor(es)
-              </label>
-              <select
-                value={instructorId}
-                onChange={(e) => setInstructorId(e.target.value)}
-                className="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-brand-500"
-              >
-                {instructors.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.first_name} {p.last_name} ({p.role === 'admin' ? 'Dueño / Instructor' : 'Staff'})
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="block font-bold text-slate-700 mb-1.5">
-                <span className="text-rose-500 mr-1">*</span>Disciplina
-              </label>
-              <select
-                value={activityId}
-                onChange={(e) => {
-                  setActivityId(e.target.value);
-                  const act = activities.find((a) => a.id === e.target.value);
-                  if (act) setCommonTitle(act.name);
-                }}
-                className="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-brand-500"
-              >
-                {activities.map((act) => (
-                  <option key={act.id} value={act.id}>
-                    {act.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          {/* 4. Rango de Fechas (Opcional) & Feriados */}
-          {classType === 'recurring' && (
-            <div className="space-y-3">
+            {/* 5. Días de la Semana */}
+            {classType === 'recurring' && (
               <div>
-                <div className="flex items-center font-bold text-slate-700 mb-1.5">
-                  <span>Rango de Fechas (Opcional)</span>
-                  <FieldHelp text="Define el período en el cual estará activa la recurrencia de estas clases. Si lo dejas vacío, se mantendrán activas indefinidamente." />
-                </div>
-                <div className="grid grid-cols-2 gap-3">
-                  <input
-                    type="date"
-                    placeholder="Fecha inicial"
-                    value={startDate}
-                    onChange={(e) => setStartDate(e.target.value)}
-                    className="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-xs text-slate-700"
-                  />
-                  <input
-                    type="date"
-                    placeholder="Fecha final"
-                    value={endDate}
-                    onChange={(e) => setEndDate(e.target.value)}
-                    className="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-xs text-slate-700"
-                  />
+                <label className="block font-bold text-[#44261B] mb-1.5">
+                  <span className="text-[#B74E2A] mr-1">*</span>Días de la Semana
+                </label>
+                <div className="flex flex-wrap gap-x-4 gap-y-2">
+                  {daysList.map((d) => (
+                    <label
+                      key={d.dayIndex}
+                      className="flex items-center space-x-2 cursor-pointer text-xs font-semibold text-[#44261B] select-none"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={selectedDays.includes(d.dayIndex)}
+                        onChange={() => toggleDay(d.dayIndex)}
+                        className="rounded accent-[#5E612B] focus:ring-[#5E612B] w-4 h-4"
+                      />
+                      <span>{d.label}</span>
+                    </label>
+                  ))}
                 </div>
               </div>
+            )}
 
-              {/* Incluir feriados */}
-              <label className="flex items-center space-x-2 cursor-pointer text-slate-700 font-semibold pt-1">
-                <input
-                  type="checkbox"
-                  checked={includeHolidays}
-                  onChange={(e) => setIncludeHolidays(e.target.checked)}
-                  className="rounded text-brand-olive focus:ring-brand-olive w-4 h-4"
-                />
-                <span className="flex items-center">
-                  <span>Incluir feriados en las clases recurrentes</span>
-                  <FieldHelp text="Si está marcado, las clases recurrentes se programarán normalmente incluso los días feriados nacionales." />
-                </span>
-              </label>
-            </div>
-          )}
+            {/* 6. Horarios * (Grilla / Por Rango / Manual) */}
+            <div className="pt-1">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+                <label className="font-extrabold text-[#44261B] text-sm">
+                  Horarios <span className="text-[#B74E2A]">*</span>
+                </label>
 
-          {/* 5. Días de la Semana */}
-          {classType === 'recurring' && (
-            <div>
-              <label className="block font-bold text-slate-700 mb-2">
-                <span className="text-rose-500 mr-1">*</span>Días de la Semana
-              </label>
-              <div className="flex flex-wrap gap-4">
-                {daysList.map((d) => (
-                  <label
-                    key={d.dayIndex}
-                    className="flex items-center space-x-2 cursor-pointer text-xs font-semibold text-slate-800 select-none"
-                  >
-                    <input
-                      type="checkbox"
-                      checked={selectedDays.includes(d.dayIndex)}
-                      onChange={() => toggleDay(d.dayIndex)}
-                      className="rounded text-brand-olive focus:ring-brand-olive w-4 h-4"
-                    />
-                    <span>{d.label}</span>
-                  </label>
-                ))}
-              </div>
-            </div>
-          )}
+                {/* Tabs Switcher: Grilla (Hidden on 'single' class type) | Por Rango | Manual */}
+                <div className="flex p-0.5 bg-[#FAF8F5] rounded-xl border border-[#E8D5B5]">
+                  {classType === 'recurring' && (
+                    <button
+                      type="button"
+                      onClick={() => setScheduleMode('grilla')}
+                      className={`px-3 py-1 rounded-lg font-bold text-xs transition-all cursor-pointer ${
+                        scheduleMode === 'grilla'
+                          ? 'bg-[#5E612B] text-[#F4E8D1] shadow-xs'
+                          : 'text-[#A68D74] hover:text-[#44261B]'
+                      }`}
+                    >
+                      Grilla
+                    </button>
+                  )}
 
-          {/* 6. Horarios * (Grilla / Por Rango / Manual) */}
-          <div className="pt-2">
-            <div className="flex items-center justify-between mb-3">
-              <label className="font-extrabold text-slate-800 text-sm">
-                Horarios <span className="text-rose-500">*</span>
-              </label>
-
-              {/* Tabs Switcher: Grilla (Hidden on 'single' class type) | Por Rango | Manual */}
-              <div className="flex p-0.5 bg-slate-100 rounded-xl border border-slate-200">
-                {/* Grilla Option (Only shown for Recurring Classes) */}
-                {classType === 'recurring' && (
                   <button
                     type="button"
-                    onClick={() => setScheduleMode('grilla')}
-                    className={`px-3 py-1 rounded-lg font-bold text-xs transition-all ${
-                      scheduleMode === 'grilla'
-                        ? 'bg-white text-slate-900 shadow-xs'
-                        : 'text-slate-500 hover:text-slate-800'
+                    onClick={() => setScheduleMode('rango')}
+                    className={`px-3 py-1 rounded-lg font-bold text-xs transition-all cursor-pointer ${
+                      scheduleMode === 'rango'
+                        ? 'bg-[#5E612B] text-[#F4E8D1] shadow-xs'
+                        : 'text-[#A68D74] hover:text-[#44261B]'
                     }`}
                   >
-                    Grilla
+                    Por Rango
                   </button>
-                )}
 
-                <button
-                  type="button"
-                  onClick={() => setScheduleMode('rango')}
-                  className={`px-3 py-1 rounded-lg font-bold text-xs transition-all ${
-                    scheduleMode === 'rango'
-                      ? 'bg-white text-slate-900 shadow-xs'
-                      : 'text-slate-500 hover:text-slate-800'
-                  }`}
-                >
-                  Por Rango
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setScheduleMode('manual')}
-                  className={`px-3 py-1 rounded-lg font-bold text-xs transition-all ${
-                    scheduleMode === 'manual'
-                      ? 'bg-white text-slate-900 shadow-xs'
-                      : 'text-slate-500 hover:text-slate-800'
-                  }`}
-                >
-                  Manual
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => setScheduleMode('manual')}
+                    className={`px-3 py-1 rounded-lg font-bold text-xs transition-all cursor-pointer ${
+                      scheduleMode === 'manual'
+                        ? 'bg-[#5E612B] text-[#F4E8D1] shadow-xs'
+                        : 'text-[#A68D74] hover:text-[#44261B]'
+                    }`}
+                  >
+                    Manual
+                  </button>
+                </div>
               </div>
-            </div>
 
-            {/* MODE 1: GRILLA (Only when classType is recurring) */}
-            {classType === 'recurring' && scheduleMode === 'grilla' && (
-              <div className="bg-slate-50/80 rounded-2xl p-4 sm:p-5 border border-slate-200/80 space-y-4 animate-fade-in">
-                
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                      TÍTULO (OPCIONAL)
-                    </label>
-                    <input
-                      type="text"
-                      placeholder="Ej: Pilates Reformer"
-                      value={commonTitle}
-                      onChange={(e) => setCommonTitle(e.target.value)}
-                      className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-800"
-                    />
+              {/* MODE 1: GRILLA (Only when classType is recurring) */}
+              {classType === 'recurring' && scheduleMode === 'grilla' && (
+                <div className="bg-[#FAF8F5] rounded-2xl p-3.5 sm:p-4 border border-[#E8D5B5] space-y-3 animate-fade-in">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-bold text-[#A68D74] mb-1">
+                        TÍTULO (OPCIONAL)
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="Ej: Pilates Reformer"
+                        value={commonTitle}
+                        onChange={(e) => setCommonTitle(e.target.value)}
+                        className="w-full px-3 py-2 bg-white border border-[#E8D5B5] rounded-xl text-xs font-semibold text-[#44261B] focus:outline-none focus:ring-2 focus:ring-[#5E612B]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-[#A68D74] mb-1">
+                        DESCRIPCIÓN (OPCIONAL)
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="Breve descripción o nivel..."
+                        value={commonDescription}
+                        onChange={(e) => setCommonDescription(e.target.value)}
+                        className="w-full px-3 py-2 bg-white border border-[#E8D5B5] rounded-xl text-xs text-[#44261B] focus:outline-none focus:ring-2 focus:ring-[#5E612B]"
+                      />
+                    </div>
                   </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <div className="flex items-center mb-1">
+                        <span className="text-[11px] font-bold text-[#A68D74]">
+                          DURACIÓN DE CADA CLASE (MINUTOS)
+                        </span>
+                        <FieldHelp text="Tiempo en minutos de duración de cada sesión (ej. 60 min para clases de una hora)." />
+                      </div>
+                      <input
+                        type="number"
+                        min="15"
+                        max="180"
+                        step="5"
+                        value={classDurationMinutes}
+                        onChange={(e) =>
+                          setClassDurationMinutes(e.target.value === '' ? '' : Number(e.target.value))
+                        }
+                        className="w-full px-3 py-2 bg-white border border-[#E8D5B5] rounded-xl text-xs font-bold text-[#44261B] focus:outline-none focus:ring-2 focus:ring-[#5E612B]"
+                      />
+                    </div>
+
+                    <div>
+                      <div className="flex items-center mb-1">
+                        <span className="text-[11px] font-bold text-[#A68D74]">
+                          INTERVALO DE HORARIOS
+                        </span>
+                        <FieldHelp text="Espaciado de tiempo entre los inicios de cada clase disponible en la grilla." />
+                      </div>
+                      <select
+                        value={intervalStep}
+                        onChange={(e) => setIntervalStep(e.target.value)}
+                        className="w-full px-3 py-2 bg-white border border-[#E8D5B5] rounded-xl text-xs font-semibold text-[#44261B] focus:outline-none focus:ring-2 focus:ring-[#5E612B]"
+                      >
+                        <option value="1 Hora">1 Hora</option>
+                        <option value="45 Minutos">45 Minutos</option>
+                        <option value="30 Minutos">30 Minutos</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  {/* Grid Table */}
                   <div>
-                    <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                      DESCRIPCIÓN (OPCIONAL)
-                    </label>
-                    <input
-                      type="text"
-                      placeholder="Breve descripción o nivel..."
-                      value={commonDescription}
-                      onChange={(e) => setCommonDescription(e.target.value)}
-                      className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs text-slate-800"
-                    />
+                    <div className="flex items-center justify-between text-[11px] font-bold text-[#A68D74] uppercase tracking-wider mb-1.5">
+                      <span>SELECCIONA LOS HORARIOS EN LA GRILLA</span>
+                    </div>
+
+                    <div className="border border-[#E8D5B5] rounded-2xl bg-white overflow-x-auto max-h-52">
+                      <table className="w-full text-center text-xs">
+                        <thead className="bg-[#FAF8F5] text-[#44261B] font-extrabold text-[10px] sticky top-0 border-b border-[#E8D5B5] z-10">
+                          <tr>
+                            <th className="py-2 px-3 text-left">🕒 HORA</th>
+                            {daysList
+                              .filter((d) => selectedDays.includes(d.dayIndex))
+                              .map((d) => (
+                                <th key={d.dayIndex} className="py-2 px-2">
+                                  {d.label.slice(0, 3).toUpperCase()}
+                                </th>
+                              ))}
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[#E8D5B5]/50 text-[#44261B]">
+                          {gridHours.map((hour) => (
+                            <tr key={hour} className="hover:bg-[#FAF8F5] transition-colors">
+                              <td className="py-1.5 px-3 text-left font-bold text-[#44261B] text-xs whitespace-nowrap">
+                                {hour} hs
+                              </td>
+                              {daysList
+                                .filter((d) => selectedDays.includes(d.dayIndex))
+                                .map((d) => {
+                                  const key = `${d.dayIndex}-${hour}`;
+                                  const isChecked = !!gridSelection[key];
+
+                                  return (
+                                    <td key={d.dayIndex} className="py-1.5 px-2">
+                                      <input
+                                        type="checkbox"
+                                        checked={isChecked}
+                                        onChange={() => toggleGridCell(d.dayIndex, hour)}
+                                        className="rounded accent-[#5E612B] focus:ring-[#5E612B] w-4 h-4 cursor-pointer"
+                                      />
+                                    </td>
+                                  );
+                                })}
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
                   </div>
                 </div>
+              )}
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {/* MODE 2: POR RANGO */}
+              {scheduleMode === 'rango' && (
+                <div className="bg-[#FAF8F5] rounded-2xl p-3.5 sm:p-4 border border-[#E8D5B5] space-y-3 animate-fade-in">
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-bold text-[#A68D74] mb-1">
+                        DE (HORA INICIO)
+                      </label>
+                      <input
+                        type="time"
+                        value={rangeStartTime}
+                        onChange={(e) => setRangeStartTime(e.target.value)}
+                        className="w-full px-3 py-2 bg-white border border-[#E8D5B5] rounded-xl text-xs font-bold text-[#44261B] focus:outline-none focus:ring-2 focus:ring-[#5E612B]"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-bold text-[#A68D74] mb-1">
+                        A (HORA FIN)
+                      </label>
+                      <input
+                        type="time"
+                        value={rangeEndTime}
+                        onChange={(e) => setRangeEndTime(e.target.value)}
+                        className="w-full px-3 py-2 bg-white border border-[#E8D5B5] rounded-xl text-xs font-bold text-[#44261B] focus:outline-none focus:ring-2 focus:ring-[#5E612B]"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-bold text-[#A68D74] mb-1">
+                        TÍTULO (OPCIONAL)
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="Ej: Pilates Reformer"
+                        value={commonTitle}
+                        onChange={(e) => setCommonTitle(e.target.value)}
+                        className="w-full px-3 py-2 bg-white border border-[#E8D5B5] rounded-xl text-xs font-semibold text-[#44261B] focus:outline-none focus:ring-2 focus:ring-[#5E612B]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-[#A68D74] mb-1">
+                        DESCRIPCIÓN (OPCIONAL)
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="Descripción de la clase..."
+                        value={commonDescription}
+                        onChange={(e) => setCommonDescription(e.target.value)}
+                        className="w-full px-3 py-2 bg-white border border-[#E8D5B5] rounded-xl text-xs text-[#44261B] focus:outline-none focus:ring-2 focus:ring-[#5E612B]"
+                      />
+                    </div>
+                  </div>
+
                   <div>
                     <div className="flex items-center mb-1">
-                      <span className="text-[11px] font-bold text-slate-600">
+                      <span className="text-[11px] font-bold text-[#A68D74]">
                         DURACIÓN DE CADA CLASE (MINUTOS)
                       </span>
                       <FieldHelp text="Tiempo en minutos de duración de cada sesión (ej. 60 min para clases de una hora)." />
@@ -615,363 +816,230 @@ export const CreateClassModal: React.FC<CreateClassModalProps> = ({ onClose }) =
                       max="180"
                       step="5"
                       value={classDurationMinutes}
-                      onChange={(e) => setClassDurationMinutes(e.target.value === '' ? '' : Number(e.target.value))}
-                      className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-800"
+                      onChange={(e) => setClassDurationMinutes(Number(e.target.value))}
+                      className="w-full max-w-xs px-3 py-2 bg-white border border-[#E8D5B5] rounded-xl text-xs font-bold text-[#44261B] focus:outline-none focus:ring-2 focus:ring-[#5E612B]"
                     />
-                  </div>
-
-                  <div>
-                    <div className="flex items-center mb-1">
-                      <span className="text-[11px] font-bold text-slate-600">
-                        INTERVALO DE HORARIOS
-                      </span>
-                      <FieldHelp text="Espaciado de tiempo entre los inicios de cada clase disponible en la grilla." />
-                    </div>
-                    <select
-                      value={intervalStep}
-                      onChange={(e) => setIntervalStep(e.target.value)}
-                      className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-800"
-                    >
-                      <option value="1 Hora">1 Hora</option>
-                      <option value="45 Minutos">45 Minutos</option>
-                      <option value="30 Minutos">30 Minutos</option>
-                    </select>
+                    <p className="text-[11px] text-[#A68D74] mt-1.5 flex items-center space-x-1">
+                      <Info className="w-3.5 h-3.5 text-[#5E612B] shrink-0" />
+                      <span>Los horarios se generarán automáticamente dividiendo el rango ingresado.</span>
+                    </p>
                   </div>
                 </div>
+              )}
 
-                {/* Grid Table */}
-                <div>
-                  <div className="flex items-center justify-between text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-2">
-                    <span>SELECCIONA LOS HORARIOS EN LA GRILLA</span>
-                  </div>
-
-                  <div className="border border-slate-200 rounded-2xl bg-white overflow-x-auto max-h-60">
-                    <table className="w-full text-center text-xs">
-                      <thead className="bg-slate-50 text-slate-600 font-extrabold text-[10px] sticky top-0 border-b border-slate-200 z-10">
-                        <tr>
-                          <th className="py-2.5 px-3 text-left">🕒 HORA</th>
-                          {daysList.filter(d => selectedDays.includes(d.dayIndex)).map(d => (
-                            <th key={d.dayIndex} className="py-2.5 px-2">{d.label.slice(0, 3).toUpperCase()}</th>
-                          ))}
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100 text-slate-700">
-                        {gridHours.map((hour) => (
-                          <tr key={hour} className="hover:bg-slate-50/80 transition-colors">
-                            <td className="py-2 px-3 text-left font-bold text-slate-700 text-xs">
-                              {hour} hs
-                            </td>
-                            {daysList.filter(d => selectedDays.includes(d.dayIndex)).map((d) => {
-                              const key = `${d.dayIndex}-${hour}`;
-                              const isChecked = !!gridSelection[key];
-
-                              return (
-                                <td key={d.dayIndex} className="py-2 px-2">
-                                  <input
-                                    type="checkbox"
-                                    checked={isChecked}
-                                    onChange={() => toggleGridCell(d.dayIndex, hour)}
-                                    className="rounded text-brand-olive focus:ring-brand-olive w-4 h-4 cursor-pointer"
-                                  />
-                                </td>
-                              );
-                            })}
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-
-              </div>
-            )}
-
-            {/* MODE 2: POR RANGO */}
-            {scheduleMode === 'rango' && (
-              <div className="bg-slate-50/80 rounded-2xl p-4 sm:p-5 border border-slate-200/80 space-y-4 animate-fade-in">
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                      DE (HORA INICIO)
-                    </label>
-                    <input
-                      type="time"
-                      value={rangeStartTime}
-                      onChange={(e) => setRangeStartTime(e.target.value)}
-                      className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-800"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                      A (HORA FIN)
-                    </label>
-                    <input
-                      type="time"
-                      value={rangeEndTime}
-                      onChange={(e) => setRangeEndTime(e.target.value)}
-                      className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-800"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                      TÍTULO (OPCIONAL)
-                    </label>
-                    <input
-                      type="text"
-                      placeholder="Ej: Pilates Reformer"
-                      value={commonTitle}
-                      onChange={(e) => setCommonTitle(e.target.value)}
-                      className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-800"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                      DESCRIPCIÓN (OPCIONAL)
-                    </label>
-                    <input
-                      type="text"
-                      placeholder="Descripción de la clase..."
-                      value={commonDescription}
-                      onChange={(e) => setCommonDescription(e.target.value)}
-                      className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs text-slate-800"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <div className="flex items-center mb-1">
-                    <span className="text-[11px] font-bold text-slate-600">
-                      DURACIÓN DE CADA CLASE (MINUTOS)
+              {/* MODE 3: MANUAL */}
+              {scheduleMode === 'manual' && (
+                <div className="bg-[#FAF8F5] rounded-2xl p-3.5 sm:p-4 border border-[#E8D5B5] space-y-3 animate-fade-in">
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-xs text-[#44261B]">
+                      {manualSlots.length} horario{manualSlots.length > 1 ? 's' : ''} definido
+                      {manualSlots.length > 1 ? 's' : ''}
                     </span>
-                    <FieldHelp text="Tiempo en minutos de duración de cada sesión (ej. 60 min para clases de una hora)." />
+                    <button
+                      type="button"
+                      onClick={addManualSlot}
+                      className="inline-flex items-center space-x-1 px-3 py-1.5 bg-white border border-[#E8D5B5] rounded-xl text-xs font-bold text-[#44261B] hover:bg-[#F4E8D1] shadow-2xs cursor-pointer transition-colors"
+                    >
+                      <Plus className="w-3.5 h-3.5 text-[#5E612B]" />
+                      <span>Agregar horario</span>
+                    </button>
+                  </div>
+
+                  <div className="space-y-2.5">
+                    {manualSlots.map((slot) => (
+                      <div
+                        key={slot.id}
+                        className="p-3.5 bg-white rounded-2xl border border-[#E8D5B5] space-y-2.5 shadow-2xs relative"
+                      >
+                        <div className="grid grid-cols-2 gap-3">
+                          <div>
+                            <label className="block text-[11px] font-bold text-[#A68D74] mb-1">
+                              <span className="text-[#B74E2A] mr-1">*</span>Hora inicio
+                            </label>
+                            <input
+                              type="time"
+                              value={slot.startTime}
+                              onChange={(e) => updateManualSlot(slot.id, 'startTime', e.target.value)}
+                              className="w-full px-3 py-2 bg-[#FAF8F5] border border-[#E8D5B5] rounded-xl text-xs font-bold text-[#44261B] focus:outline-none focus:ring-2 focus:ring-[#5E612B]"
+                            />
+                          </div>
+
+                          <div>
+                            <label className="block text-[11px] font-bold text-[#A68D74] mb-1">
+                              <span className="text-[#B74E2A] mr-1">*</span>Hora fin
+                            </label>
+                            <input
+                              type="time"
+                              value={slot.endTime}
+                              onChange={(e) => updateManualSlot(slot.id, 'endTime', e.target.value)}
+                              className="w-full px-3 py-2 bg-[#FAF8F5] border border-[#E8D5B5] rounded-xl text-xs font-bold text-[#44261B] focus:outline-none focus:ring-2 focus:ring-[#5E612B]"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <div>
+                            <label className="block text-[11px] font-bold text-[#A68D74] mb-1">
+                              Título (opcional)
+                            </label>
+                            <input
+                              type="text"
+                              placeholder="Título de la clase..."
+                              value={slot.title}
+                              onChange={(e) => updateManualSlot(slot.id, 'title', e.target.value)}
+                              className="w-full px-3 py-2 bg-[#FAF8F5] border border-[#E8D5B5] rounded-xl text-xs text-[#44261B] focus:outline-none focus:ring-2 focus:ring-[#5E612B]"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-bold text-[#A68D74] mb-1">
+                              Descripción (opcional)
+                            </label>
+                            <input
+                              type="text"
+                              placeholder="Descripción..."
+                              value={slot.description}
+                              onChange={(e) => updateManualSlot(slot.id, 'description', e.target.value)}
+                              className="w-full px-3 py-2 bg-[#FAF8F5] border border-[#E8D5B5] rounded-xl text-xs text-[#44261B] focus:outline-none focus:ring-2 focus:ring-[#5E612B]"
+                            />
+                          </div>
+                        </div>
+
+                        {manualSlots.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => removeManualSlot(slot.id)}
+                            className="text-[#B74E2A] hover:text-[#44261B] text-xs font-bold flex items-center space-x-1 pt-0.5 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            <span>Eliminar este horario</span>
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* 7. Capacidad máxima de alumnos */}
+            <div>
+              <div className="flex items-center font-bold text-[#44261B] mb-1">
+                <span>
+                  <span className="text-[#B74E2A] mr-1">*</span>Capacidad máxima de alumnos
+                </span>
+                <FieldHelp text="Cantidad máxima de cupos disponibles por clase. Una vez llena, los siguientes alumnos entrarán automáticamente en Lista de Espera." />
+              </div>
+              <input
+                type="number"
+                min="1"
+                max="100"
+                required
+                value={maxCapacity}
+                onChange={(e) =>
+                  setMaxCapacity(e.target.value === '' ? '' : Number(e.target.value))
+                }
+                className="w-full px-3 py-2 bg-white border border-[#E8D5B5] rounded-xl text-sm font-extrabold text-[#44261B] focus:outline-none focus:ring-2 focus:ring-[#5E612B]"
+              />
+            </div>
+
+            {/* 8. Configuración de Créditos */}
+            <div className="pt-1 space-y-2.5">
+              <h4 className="font-extrabold text-[#44261B] text-sm">
+                Configuración de Créditos
+              </h4>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <div className="flex items-center font-bold text-[#44261B] mb-1">
+                    <span>
+                      <span className="text-[#B74E2A] mr-1">*</span>Costo en créditos (Reserva normal)
+                    </span>
+                    <FieldHelp text="Cantidad de créditos que se descontarán del paquete del alumno al reservar esta clase (por defecto 1.0 crédito)." />
                   </div>
                   <input
                     type="number"
-                    min="15"
-                    max="180"
-                    step="5"
-                    value={classDurationMinutes}
-                    onChange={(e) => setClassDurationMinutes(Number(e.target.value))}
-                    className="w-full max-w-xs px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-800"
+                    step="0.5"
+                    min="0.5"
+                    max="10"
+                    value={creditCost}
+                    onChange={(e) => setCreditCost(Number(e.target.value))}
+                    className="w-full px-3 py-2 bg-white border border-[#E8D5B5] rounded-xl text-sm font-extrabold text-[#44261B] focus:outline-none focus:ring-2 focus:ring-[#5E612B]"
                   />
-                  <p className="text-[11px] text-slate-400 mt-2 flex items-center space-x-1">
-                    <Info className="w-3.5 h-3.5 text-brand-600" />
-                    <span>Los horarios se generarán automáticamente dividiendo el rango ingresado.</span>
-                  </p>
+                </div>
+
+                <div>
+                  <div className="flex items-center font-bold text-[#44261B] mb-1">
+                    <span>Tarifa Clase Suelta ($ ARS)</span>
+                    <FieldHelp text="Precio de referencia para cobrar la clase suelta o sin pack a un alumno." />
+                  </div>
+                  <div className="relative">
+                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[#A68D74] font-bold text-sm">
+                      $
+                    </span>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      placeholder="Ej: 6500"
+                      value={singleClassPrice}
+                      onChange={(e) => {
+                        const val = e.target.value.replace(/\D/g, '');
+                        setSingleClassPrice(val ? Number(val) : '');
+                      }}
+                      className="w-full pl-7 pr-3 py-2 bg-white border border-[#E8D5B5] rounded-xl text-sm font-black text-[#44261B] placeholder:text-[#A68D74]/70 focus:outline-none focus:ring-2 focus:ring-[#5E612B]"
+                    />
+                  </div>
                 </div>
               </div>
-            )}
 
-            {/* MODE 3: MANUAL */}
-            {scheduleMode === 'manual' && (
-              <div className="bg-slate-50/80 rounded-2xl p-4 sm:p-5 border border-slate-200/80 space-y-4 animate-fade-in">
-                <div className="flex items-center justify-between">
-                  <span className="font-bold text-xs text-slate-700">
-                    {manualSlots.length} horario{manualSlots.length > 1 ? 's' : ''} definido{manualSlots.length > 1 ? 's' : ''}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={addManualSlot}
-                    className="inline-flex items-center space-x-1 px-3 py-1.5 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-700 hover:bg-slate-50 shadow-xs"
-                  >
-                    <Plus className="w-3.5 h-3.5 text-brand-600" />
-                    <span>Agregar horario</span>
-                  </button>
-                </div>
-
-                <div className="space-y-3">
-                  {manualSlots.map((slot, index) => (
-                    <div
-                      key={slot.id}
-                      className="p-4 bg-white rounded-2xl border border-slate-200 space-y-3 shadow-xs relative"
-                    >
-                      <div className="grid grid-cols-2 gap-3">
-                        <div>
-                          <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                            <span className="text-rose-500 mr-1">*</span>Hora inicio
-                          </label>
-                          <input
-                            type="time"
-                            value={slot.startTime}
-                            onChange={(e) => updateManualSlot(slot.id, 'startTime', e.target.value)}
-                            className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800"
-                          />
-                        </div>
-
-                        <div>
-                          <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                            <span className="text-rose-500 mr-1">*</span>Hora fin
-                          </label>
-                          <input
-                            type="time"
-                            value={slot.endTime}
-                            onChange={(e) => updateManualSlot(slot.id, 'endTime', e.target.value)}
-                            className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800"
-                          />
-                        </div>
-                      </div>
-
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <div>
-                          <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                            Título (opcional)
-                          </label>
-                          <input
-                            type="text"
-                            placeholder="Título de la clase..."
-                            value={slot.title}
-                            onChange={(e) => updateManualSlot(slot.id, 'title', e.target.value)}
-                            className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800"
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                            Descripción (opcional)
-                          </label>
-                          <input
-                            type="text"
-                            placeholder="Descripción..."
-                            value={slot.description}
-                            onChange={(e) => updateManualSlot(slot.id, 'description', e.target.value)}
-                            className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800"
-                          />
-                        </div>
-                      </div>
-
-                      {manualSlots.length > 1 && (
-                        <button
-                          type="button"
-                          onClick={() => removeManualSlot(slot.id)}
-                          className="text-rose-600 hover:text-rose-700 text-xs font-bold flex items-center space-x-1 pt-1"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                          <span>Eliminar este horario</span>
-                        </button>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* 7. Capacidad máxima de alumnos */}
-          <div>
-            <div className="flex items-center font-bold text-slate-700 mb-1.5">
-              <span><span className="text-rose-500 mr-1">*</span>Capacidad máxima de alumnos</span>
-              <FieldHelp text="Cantidad máxima de cupos disponibles por clase. Una vez llena, los siguientes alumnos entrarán automáticamente en Lista de Espera." />
-            </div>
-            <input
-              type="number"
-              min="1"
-              max="100"
-              required
-              value={maxCapacity}
-              onChange={(e) => setMaxCapacity(e.target.value === '' ? '' : Number(e.target.value))}
-              className="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-sm font-extrabold text-slate-800 focus:outline-none focus:ring-2 focus:ring-brand-500"
-            />
-          </div>
-
-          {/* 8. Configuración de Créditos */}
-          <div className="pt-2 space-y-3">
-            <h4 className="font-extrabold text-slate-900 text-sm">
-              Configuración de Créditos
-            </h4>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <div className="flex items-center font-bold text-slate-700 mb-1.5">
-                  <span><span className="text-rose-500 mr-1">*</span>Costo en créditos (Reserva normal)</span>
-                  <FieldHelp text="Cantidad de créditos que se descontarán del paquete del alumno al reservar esta clase (por defecto 1.0 crédito)." />
-                </div>
-                <input
-                  type="number"
-                  step="0.5"
-                  min="0.5"
-                  max="10"
-                  value={creditCost}
-                  onChange={(e) => setCreditCost(Number(e.target.value))}
-                  className="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-sm font-extrabold text-slate-800 focus:outline-none focus:ring-2 focus:ring-brand-500"
-                />
-              </div>
-
-              <div>
-                <div className="flex items-center font-bold text-slate-700 mb-1.5">
-                  <span>Tarifa Clase Suelta ($ ARS)</span>
-                  <FieldHelp text="Precio de referencia para cobrar la clase suelta o sin pack a un alumno." />
-                </div>
-                <div className="relative">
-                  <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 font-bold text-sm">
-                    $
-                  </span>
+              <div className="space-y-1.5 pt-1">
+                <label className="flex items-center space-x-2 cursor-pointer font-semibold text-[#44261B]">
                   <input
-                    type="text"
-                    inputMode="numeric"
-                    placeholder="Ej: 6500"
-                    value={singleClassPrice}
-                    onChange={(e) => {
-                      const val = e.target.value.replace(/\D/g, '');
-                      setSingleClassPrice(val ? Number(val) : '');
-                    }}
-                    className="w-full pl-8 pr-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-sm font-black text-slate-800 focus:outline-none focus:ring-2 focus:ring-brand-500"
+                    type="checkbox"
+                    checked={allowPrivateBookings}
+                    onChange={(e) => setAllowPrivateBookings(e.target.checked)}
+                    className="rounded accent-[#5E612B] focus:ring-[#5E612B] w-4 h-4"
                   />
-                </div>
+                  <span className="flex items-center">
+                    <span>Permitir reservas privadas</span>
+                    <FieldHelp text="Permite que un alumno reserve la clase completa de forma exclusiva para él o su grupo abonando el valor correspondiente." />
+                  </span>
+                </label>
+
+                <label className="flex items-center space-x-2 cursor-pointer font-semibold text-[#44261B]">
+                  <input
+                    type="checkbox"
+                    checked={allowCustomBookings}
+                    onChange={(e) => setAllowCustomBookings(e.target.checked)}
+                    className="rounded accent-[#5E612B] focus:ring-[#5E612B] w-4 h-4"
+                  />
+                  <span className="flex items-center">
+                    <span>Permitir reservas personalizadas (con profesor adicional)</span>
+                    <FieldHelp text="Permite habilitar clases personalizadas o individuales asignando un profesor adicional o tarifa especial." />
+                  </span>
+                </label>
               </div>
-            </div>
-
-            <div className="space-y-2 pt-1">
-              <label className="flex items-center space-x-2 cursor-pointer font-semibold text-slate-700">
-                <input
-                  type="checkbox"
-                  checked={allowPrivateBookings}
-                  onChange={(e) => setAllowPrivateBookings(e.target.checked)}
-                  className="rounded text-brand-olive focus:ring-brand-olive w-4 h-4"
-                />
-                <span className="flex items-center">
-                  <span>Permitir reservas privadas</span>
-                  <FieldHelp text="Permite que un alumno reserve la clase completa de forma exclusiva para él o su grupo abonando el valor correspondiente." />
-                </span>
-              </label>
-
-              <label className="flex items-center space-x-2 cursor-pointer font-semibold text-slate-700">
-                <input
-                  type="checkbox"
-                  checked={allowCustomBookings}
-                  onChange={(e) => setAllowCustomBookings(e.target.checked)}
-                  className="rounded text-brand-olive focus:ring-brand-olive w-4 h-4"
-                />
-                <span className="flex items-center">
-                  <span>Permitir reservas personalizadas (con profesor adicional)</span>
-                  <FieldHelp text="Permite habilitar clases personalizadas o individuales asignando un profesor adicional o tarifa especial." />
-                </span>
-              </label>
             </div>
           </div>
 
-          {/* Modal Actions Footer */}
-          <div className="pt-4 border-t border-slate-100 flex items-center justify-end space-x-3">
+          {/* Modal Actions Footer (fijo y siempre visible) */}
+          <div className="px-5 sm:px-6 py-3.5 border-t border-[#E8D5B5] bg-[#FAF8F5] flex items-center justify-end space-x-3 shrink-0">
             <button
               type="button"
               onClick={onClose}
-              className="px-5 py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50 transition-colors"
+              className="px-5 py-2 rounded-xl bg-white border border-[#E8D5B5] text-xs font-bold text-[#44261B] hover:bg-[#F4E8D1] transition-colors cursor-pointer"
             >
               Cancelar
             </button>
             <button
               type="submit"
-              className="px-6 py-2.5 rounded-xl bg-brand-olive hover:bg-brand-darkolive text-white text-xs font-extrabold shadow-sm transition-all"
+              className="px-6 py-2 rounded-xl bg-[#5E612B] hover:bg-[#44261B] text-[#F4E8D1] text-xs font-extrabold shadow-xs transition-all cursor-pointer"
             >
               Crear
             </button>
           </div>
-
         </form>
-
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };

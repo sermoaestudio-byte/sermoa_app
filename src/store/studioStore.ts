@@ -1061,6 +1061,7 @@ export function useStudioStore() {
       phone: newStudentData.phone || '',
       id_number: newStudentData.id_number || '',
       birth_date: newStudentData.birth_date || '',
+      city: newStudentData.city || '',
       emergency_contact_name: newStudentData.emergency_contact_name || '',
       emergency_contact_phone: newStudentData.emergency_contact_phone || '',
       medical_notes: newStudentData.medical_notes || '',
@@ -1104,6 +1105,7 @@ export function useStudioStore() {
       };
 
       if (newStudent.birth_date) payload.birth_date = newStudent.birth_date;
+      if (newStudent.city) payload.city = newStudent.city;
       if (newStudent.emergency_contact_name) payload.emergency_contact_name = newStudent.emergency_contact_name;
       if (newStudent.emergency_contact_phone) payload.emergency_contact_phone = newStudent.emergency_contact_phone;
 
@@ -1122,11 +1124,56 @@ export function useStudioStore() {
     return newStudent;
   };
 
-  const approveStudentRegistration = (studentId: string, initialCredits: number = 0) => {
-    const student = state.profiles.find((p: Profile) => p.id === studentId);
-    if (!student) return;
+  const approveStudentRegistration = async (
+    studentId: string,
+    initialCredits: number = 0
+  ): Promise<{ success: boolean; error?: string }> => {
+    // Restricción estricta: solo el Administrador autenticado puede aprobar solicitudes
+    if (state.currentRole !== 'admin') {
+      return {
+        success: false,
+        error: 'Permiso denegado: solo el Administrador puede aprobar solicitudes de alumnos.',
+      };
+    }
+
+    const student = state.profiles.find((p: Profile) => p.id === studentId && p.role === 'client');
+    if (!student) return { success: false, error: 'Alumno no encontrado.' };
+
+    const adminStudioId = state.currentUser?.studio_id || state.studio?.id;
+    if (adminStudioId && student.studio_id && student.studio_id !== adminStudioId) {
+      return {
+        success: false,
+        error: 'Permiso denegado: el alumno no pertenece a este estudio.',
+      };
+    }
 
     const updatedCredits = (student.credits_balance || 0) + initialCredits;
+    const now = new Date().toISOString();
+
+    if (isSupabaseConfigured) {
+      let query = supabase
+        .from('profiles')
+        .update({
+          status: 'active',
+          has_medical_certificate: true,
+          credits_balance: updatedCredits,
+          updated_at: now,
+        })
+        .eq('id', studentId)
+        .eq('role', 'client');
+
+      if (adminStudioId) {
+        query = query.eq('studio_id', adminStudioId);
+      }
+
+      const { error } = await query;
+
+      if (error) {
+        console.error('❌ Error aprobando alumno en Supabase:', error.message || error);
+        return { success: false, error: error.message || 'No se pudo aprobar al alumno.' };
+      }
+      console.log('✅ Alumno aprobado en Supabase exitosamente:', studentId);
+    }
 
     setState((prev: any) => ({
       ...prev,
@@ -1137,52 +1184,55 @@ export function useStudioStore() {
               status: 'active' as const,
               has_medical_certificate: true,
               credits_balance: updatedCredits,
-              updated_at: new Date().toISOString(),
+              updated_at: now,
             }
           : p
       ),
     }));
 
-    if (isSupabaseConfigured) {
-      supabase.from('profiles').update({
-        status: 'active',
-        has_medical_certificate: true,
-        credits_balance: updatedCredits,
-        updated_at: new Date().toISOString(),
-      }).eq('id', studentId).then(({ error }) => {
-        if (error) {
-          console.error('❌ Error aprobando alumno en Supabase:', error.message || error);
-        } else {
-          console.log('✅ Alumno aprobado en Supabase exitosamente:', studentId);
-        }
-      });
-    }
-
-    // Trigger WhatsApp welcome message
-    const welcomeTpl = state.whatsappTemplates.find((t: WhatsAppTemplate) => t.code === 'welcome_approved');
-    if (welcomeTpl && student.phone) {
-      const text = formatWhatsAppTemplate(welcomeTpl.template_text, {
-        nombre: student.first_name,
-        estudio: state.studio.name,
-        link: getPortalLink(),
-      });
-      openWhatsApp(student.phone, text);
-    }
+    return { success: true };
   };
 
   const rejectStudentRegistration = (studentId: string) => {
+    // Restricción estricta: solo el Administrador autenticado puede rechazar solicitudes
+    if (state.currentRole !== 'admin') {
+      console.warn('⚠️ Permiso denegado: solo el Administrador puede rechazar solicitudes de alumnos.');
+      return;
+    }
+
+    const student = state.profiles.find((p: Profile) => p.id === studentId && p.role === 'client');
+    if (!student) return;
+
+    const adminStudioId = state.currentUser?.studio_id || state.studio?.id;
+    if (adminStudioId && student.studio_id && student.studio_id !== adminStudioId) {
+      console.warn('⚠️ Permiso denegado: el alumno no pertenece a este estudio.');
+      return;
+    }
+
+    const now = new Date().toISOString();
+
     setState((prev: any) => ({
       ...prev,
       profiles: prev.profiles.map((p: Profile) =>
-        p.id === studentId ? { ...p, status: 'inactive' as const, updated_at: new Date().toISOString() } : p
+        p.id === studentId ? { ...p, status: 'inactive' as const, updated_at: now } : p
       ),
     }));
 
     if (isSupabaseConfigured) {
-      supabase.from('profiles').update({
-        status: 'inactive',
-        updated_at: new Date().toISOString(),
-      }).eq('id', studentId).then(({ error }) => {
+      let query = supabase
+        .from('profiles')
+        .update({
+          status: 'inactive',
+          updated_at: now,
+        })
+        .eq('id', studentId)
+        .eq('role', 'client');
+
+      if (adminStudioId) {
+        query = query.eq('studio_id', adminStudioId);
+      }
+
+      query.then(({ error }) => {
         if (error) {
           console.error('❌ Error rechazando alumno en Supabase:', error.message || error);
         } else {
@@ -1210,6 +1260,8 @@ export function useStudioStore() {
       if (updatedData.phone !== undefined) payload.phone = updatedData.phone;
       if (updatedData.id_number !== undefined) payload.id_number = updatedData.id_number;
       if (updatedData.birth_date !== undefined) payload.birth_date = updatedData.birth_date;
+      if (updatedData.city !== undefined) payload.city = updatedData.city;
+      if (updatedData.training_goals !== undefined) payload.training_goals = updatedData.training_goals;
       if (updatedData.emergency_contact_name !== undefined) payload.emergency_contact_name = updatedData.emergency_contact_name;
       if (updatedData.emergency_contact_phone !== undefined) payload.emergency_contact_phone = updatedData.emergency_contact_phone;
       if (updatedData.medical_notes !== undefined) payload.medical_notes = updatedData.medical_notes;
@@ -1916,12 +1968,86 @@ export function useStudioStore() {
     }));
 
     if (isSupabaseConfigured) {
-      supabase.from('bookings').insert(newBooking).then(({ error }) => {
-        if (error) console.error('Error insertando booking en Supabase:', error);
+      // 1. Insertar reserva (consecutivo original preservado)
+      console.log('📌 Iniciando proceso de reserva en Supabase...', {
+        studentId,
+        currentCredits: student.credits_balance,
+        newCredits,
+        bookingId: newBooking.id,
       });
-      supabase.from('profiles').update({ credits_balance: newCredits }).eq('id', studentId).then(({ error }) => {
-        if (error) console.error('Error actualizando perfil en Supabase:', error);
+
+      supabase.from('bookings').insert(newBooking).then(({ error: bookingErr }) => {
+        if (bookingErr) {
+          console.error('❌ Error insertando booking en Supabase:', bookingErr);
+          return;
+        }
+        console.log('✅ Booking insertado exitosamente en Supabase:', newBooking.id);
+
+        // 2. Actualizar créditos una vez confirmada la reserva en Supabase
+        supabase.from('profiles').update({ credits_balance: newCredits }).eq('id', studentId).select('id').then(({ data: updatedProfiles, error: profileErr }) => {
+          if (profileErr) {
+            console.error('❌ Error actualizando perfil en Supabase:', profileErr);
+            return;
+          }
+
+          // Verificación de que la actualización afectó efectivamente al registro
+          if (!updatedProfiles || updatedProfiles.length === 0) {
+            console.warn('⚠️ Advertencia: el perfil no fue afectado por el update de créditos en Supabase (posible bloqueo por RLS).');
+            return;
+          }
+          console.log('✅ Perfil actualizado en Supabase. Evaluando envío de WhatsApp...', {
+            prevCredits: student.credits_balance,
+            newCredits,
+            shouldTrigger: student.credits_balance > 2 && newCredits <= 2,
+          });
+
+          // 3. Verificación de umbral de créditos bajos (de > 2 a <= 2)
+          // Se dispara de forma asíncrona y segura sin bloquear la respuesta de la reserva
+          if (student.credits_balance > 2 && newCredits <= 2) {
+            console.log('🚀 Disparando Edge Function send-whatsapp-notification...');
+            
+            supabase.auth.getSession().then(({ data: { session } }) => {
+              console.log('🔑 Estado de sesión actual en cliente:', {
+                hasSession: !!session,
+                userId: session?.user?.id,
+                email: session?.user?.email,
+              });
+
+              supabase.functions.invoke('send-whatsapp-notification', {
+                body: {
+                  action: 'process_booking_credit_alert',
+                  booking_id: newBooking.id,
+                  student_id: studentId,
+                },
+              }).then(async ({ data, error: fnErr }) => {
+                if (fnErr) {
+                  let errDetails = null;
+                  if ((fnErr as any).context) {
+                    try {
+                      errDetails = await (fnErr as any).context.json();
+                    } catch (_) {}
+                  }
+                  console.warn('❌ Aviso de WhatsApp: error al invocar Edge Function:', fnErr, errDetails);
+                } else if (data?.skipped) {
+                  console.log('⚠️ Aviso de WhatsApp omitido por la regla del servidor:', data.reason, data);
+                } else if (data?.success) {
+                  console.log('✅ Aviso de créditos bajos enviado exitosamente a WhatsApp:', data);
+                } else {
+                  console.log('ℹ️ Respuesta de WhatsApp function:', data);
+                }
+              }).catch((err) => {
+                console.warn('❌ Aviso de WhatsApp: excepción no bloqueante:', err);
+              });
+            });
+          } else {
+            console.log('ℹ️ No se dispara WhatsApp porque el saldo no cruzó el umbral (>2 a <=2).', {
+              prev: student.credits_balance,
+              current: newCredits,
+            });
+          }
+        });
       });
+
       if (isUserWaitlisted) {
         supabase.from('waitlist')
           .update({ status: 'promoted' })

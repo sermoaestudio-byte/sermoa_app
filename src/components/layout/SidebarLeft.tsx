@@ -114,7 +114,10 @@ export const SidebarLeft: React.FC<SidebarLeftProps> = ({
       label: 'Alumnos',
       description: 'Saldos, perfiles y CRM',
       icon: Users,
-      badge: pendingStudents.length > 0 ? `${pendingStudents.length}` : undefined,
+      badge:
+        currentRole === 'admin' && pendingStudents.length > 0
+          ? `${pendingStudents.length}`
+          : undefined,
       roles: ['admin', 'instructor'],
     },
     {
@@ -143,14 +146,14 @@ export const SidebarLeft: React.FC<SidebarLeftProps> = ({
       label: 'Historial de movimientos',
       description: 'Auditoría y cobros',
       icon: Wallet,
-      roles: ['admin', 'instructor'],
+      roles: ['instructor'],
     },
     {
       id: 'instructors',
       label: 'Profesores',
       description: 'Staff y asignaciones',
       icon: UserCheck,
-      roles: ['admin', 'instructor'],
+      roles: ['admin'],
     },
     {
       id: 'branches',
@@ -164,7 +167,7 @@ export const SidebarLeft: React.FC<SidebarLeftProps> = ({
       label: 'Rutinas',
       description: 'Planes de ejercicio',
       icon: Dumbbell,
-      roles: ['admin', 'instructor'],
+      roles: ['instructor'],
     },
     {
       id: 'settings',
@@ -323,97 +326,99 @@ export const SidebarLeft: React.FC<SidebarLeftProps> = ({
         {/* Fila: Notificaciones y Perfil */}
         <div className="relative">
 
-          {/* Notifications Trigger */}
-          <div ref={notificationsRef} className="relative">
-            <button
-              type="button"
-              onClick={() => {
-                setShowNotifications(!showNotifications);
-                setShowUserMenu(false);
-              }}
-              className={`w-full flex items-center rounded-xl p-2 transition-colors cursor-pointer ${showNotifications ? 'bg-white shadow-xs' : 'hover:bg-[#E8D5B5]/50'
-                } ${isCollapsed ? 'justify-center' : 'justify-between'}`}
-              title="Notificaciones"
-            >
-              <div className="flex items-center space-x-2.5">
-                <div className="relative w-7 h-7 rounded-lg bg-white border border-[#E8D5B5] flex items-center justify-center text-[#5E612B] shadow-2xs">
-                  <Bell className="w-3.5 h-3.5" />
-                  {pendingStudents.length > 0 && (
-                    <span className="absolute -top-1 -right-1 w-2.5 h-2.5 bg-rose-500 rounded-full ring-2 ring-white animate-pulse" />
+          {/* Notifications Trigger (exclusivo del perfil Administrador) */}
+          {currentRole !== 'instructor' && (
+            <div ref={notificationsRef} className="relative">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowNotifications(!showNotifications);
+                  setShowUserMenu(false);
+                }}
+                className={`w-full flex items-center rounded-xl p-2 transition-colors cursor-pointer ${showNotifications ? 'bg-white shadow-xs' : 'hover:bg-[#E8D5B5]/50'
+                  } ${isCollapsed ? 'justify-center' : 'justify-between'}`}
+                title="Notificaciones"
+              >
+                <div className="flex items-center space-x-2.5">
+                  <div className="relative w-7 h-7 rounded-lg bg-white border border-[#E8D5B5] flex items-center justify-center text-[#5E612B] shadow-2xs">
+                    <Bell className="w-3.5 h-3.5" />
+                    {pendingStudents.length > 0 && (
+                      <span className="absolute -top-1 -right-1 w-2.5 h-2.5 bg-rose-500 rounded-full ring-2 ring-white animate-pulse" />
+                    )}
+                  </div>
+                  {!isCollapsed && (
+                    <div className="text-left">
+                      <span className="text-xs font-bold text-[#44261B] block leading-none">
+                        Notificaciones
+                      </span>
+                      <span className="text-[9px] text-stone-500 font-medium block mt-0.5">
+                        {pendingStudents.length > 0
+                          ? `${pendingStudents.length} solicitud${pendingStudents.length === 1 ? '' : 'es'} pendiente${pendingStudents.length === 1 ? '' : 's'}`
+                          : 'Al día'}
+                      </span>
+                    </div>
                   )}
                 </div>
-                {!isCollapsed && (
-                  <div className="text-left">
-                    <span className="text-xs font-bold text-[#44261B] block leading-none">
-                      Notificaciones
-                    </span>
-                    <span className="text-[9px] text-stone-500 font-medium block mt-0.5">
-                      {pendingStudents.length > 0
-                        ? `${pendingStudents.length} solicitud${pendingStudents.length === 1 ? '' : 'es'} pendiente${pendingStudents.length === 1 ? '' : 's'}`
-                        : 'Al día'}
-                    </span>
-                  </div>
+
+                {!isCollapsed && pendingStudents.length > 0 && (
+                  <span className="bg-rose-500 text-white font-black text-[9px] px-1.5 py-0.5 rounded-full">
+                    {pendingStudents.length}
+                  </span>
                 )}
-              </div>
+              </button>
 
-              {!isCollapsed && pendingStudents.length > 0 && (
-                <span className="bg-rose-500 text-white font-black text-[9px] px-1.5 py-0.5 rounded-full">
-                  {pendingStudents.length}
-                </span>
-              )}
-            </button>
+              {/* Notifications Popover (flotante hacia arriba o derecha) */}
+              {showNotifications && (
+                <div
+                  className={`absolute z-50 bg-white rounded-2xl shadow-xl border border-[#E8D5B5] p-3 animate-fade-in ${isCollapsed
+                      ? 'left-full ml-3 bottom-0 w-72'
+                      : 'bottom-full mb-2 left-0 w-64'
+                    }`}
+                >
+                  <div className="flex items-center justify-between pb-2 border-b border-stone-100 mb-2">
+                    <span className="font-extrabold text-xs text-[#44261B]">Notificaciones</span>
+                    <button
+                      onClick={() => setShowNotifications(false)}
+                      className="text-stone-400 hover:text-stone-600 p-1"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
 
-            {/* Notifications Popover (flotante hacia arriba o derecha) */}
-            {showNotifications && (
-              <div
-                className={`absolute z-50 bg-white rounded-2xl shadow-xl border border-[#E8D5B5] p-3 animate-fade-in ${isCollapsed
-                    ? 'left-full ml-3 bottom-0 w-72'
-                    : 'bottom-full mb-2 left-0 w-64'
-                  }`}
-              >
-                <div className="flex items-center justify-between pb-2 border-b border-stone-100 mb-2">
-                  <span className="font-extrabold text-xs text-[#44261B]">Notificaciones</span>
-                  <button
-                    onClick={() => setShowNotifications(false)}
-                    className="text-stone-400 hover:text-stone-600 p-1"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-
-                {pendingStudents.length > 0 ? (
-                  <div className="space-y-2 max-h-56 overflow-y-auto">
-                    {pendingStudents.map((stu) => (
-                      <div
-                        key={stu.id}
-                        onClick={() => {
-                          onNavigate('students');
-                          setShowNotifications(false);
-                        }}
-                        className="p-2.5 bg-amber-50/80 hover:bg-amber-100/80 border border-amber-200 rounded-xl cursor-pointer transition-colors text-left"
-                      >
-                        <div className="flex items-center justify-between text-[11px] font-bold text-amber-900">
-                          <span>Solicitud de Registro</span>
-                          <span className="text-[9px] text-amber-700 bg-amber-200/60 px-1 rounded-sm">Nuevo</span>
+                  {pendingStudents.length > 0 ? (
+                    <div className="space-y-2 max-h-56 overflow-y-auto">
+                      {pendingStudents.map((stu) => (
+                        <div
+                          key={stu.id}
+                          onClick={() => {
+                            onNavigate('students');
+                            setShowNotifications(false);
+                          }}
+                          className="p-2.5 bg-amber-50/80 hover:bg-amber-100/80 border border-amber-200 rounded-xl cursor-pointer transition-colors text-left"
+                        >
+                          <div className="flex items-center justify-between text-[11px] font-bold text-amber-900">
+                            <span>Solicitud de Registro</span>
+                            <span className="text-[9px] text-amber-700 bg-amber-200/60 px-1 rounded-sm">Nuevo</span>
+                          </div>
+                          <p className="text-[11px] text-amber-800 mt-0.5">
+                            <strong>{stu.first_name} {stu.last_name}</strong> completó su registro.
+                          </p>
                         </div>
-                        <p className="text-[11px] text-amber-800 mt-0.5">
-                          <strong>{stu.first_name} {stu.last_name}</strong> completó su registro.
-                        </p>
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <div className="py-4 text-center text-xs text-stone-400">
-                    <CheckCircle2 className="w-6 h-6 mx-auto text-emerald-500 mb-1" />
-                    <span>Sin solicitudes pendientes</span>
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="py-4 text-center text-xs text-stone-400">
+                      <CheckCircle2 className="w-6 h-6 mx-auto text-emerald-500 mb-1" />
+                      <span>Sin solicitudes pendientes</span>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
 
           {/* User Profile Trigger & Menu */}
-          <div ref={userMenuRef} className="relative mt-1">
+          <div ref={userMenuRef} className={`relative ${currentRole !== 'instructor' ? 'mt-1' : ''}`}>
             <button
               type="button"
               onClick={() => {
@@ -462,17 +467,19 @@ export const SidebarLeft: React.FC<SidebarLeftProps> = ({
                   </span>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    onNavigate('portal-alumno');
-                    setShowUserMenu(false);
-                  }}
-                  className="w-full px-3 py-2 text-left text-xs text-[#44261B] hover:bg-[#F4E8D1] flex items-center space-x-2 transition-colors cursor-pointer"
-                >
-                  <Smartphone className="w-3.5 h-3.5 text-[#5E612B]" />
-                  <span className="font-bold">Vista Alumno</span>
-                </button>
+                {currentRole !== 'instructor' && currentRole !== 'admin' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onNavigate('portal-alumno');
+                      setShowUserMenu(false);
+                    }}
+                    className="w-full px-3 py-2 text-left text-xs text-[#44261B] hover:bg-[#F4E8D1] flex items-center space-x-2 transition-colors cursor-pointer"
+                  >
+                    <Smartphone className="w-3.5 h-3.5 text-[#5E612B]" />
+                    <span className="font-bold">Vista Alumno</span>
+                  </button>
+                )}
 
                 <button
                   type="button"

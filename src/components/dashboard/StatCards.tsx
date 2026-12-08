@@ -1,49 +1,75 @@
 import React from 'react';
 import { Users, Calendar, UserCheck, Building2, HelpCircle } from 'lucide-react';
 import { useStudioStore } from '../../store/studioStore';
-import { toISODateString } from '../../utils/date';
+import {
+  toISODateString,
+  getTodayArgentinaISO,
+  doesClassOccurOnDate,
+  isActiveBookingStatus,
+} from '../../utils/date';
 
 interface StatCardsProps {
   onNavigate: (view: string) => void;
 }
 
 export const StatCards: React.FC<StatCardsProps> = ({ onNavigate }) => {
-  const { profiles, classes, branches, bookings, currentRole, currentUser } = useStudioStore();
-  const todayStr = toISODateString(new Date());
-
+  const { studio, profiles, classes, branches, bookings, currentRole, currentUser } = useStudioStore();
   const isInstructor = currentRole === 'instructor';
+  const todayStr = getTodayArgentinaISO();
 
-  // Obtener el ID del instructor activo
-  const instructorProfile = profiles.find((p) => p.role === 'instructor' || p.is_instructor);
-  const activeInstructorId = (isInstructor && currentUser?.id)
-    ? currentUser.id
-    : (instructorProfile?.id || '');
+  // Identificación estricta del profesor autenticado (sin caer en otro profesor)
+  const activeInstructor = isInstructor && currentUser?.role === 'instructor' ? currentUser : null;
+  const activeInstructorId = activeInstructor?.id || '';
+  const activeStudioId = activeInstructor?.studio_id || '';
 
-  // Clases asignadas a dicho profesor (o todas las clases si no hay filtro de ID)
-  const instructorAssignedClasses = isInstructor && activeInstructorId
-    ? classes.filter((c) => !c.is_cancelled && c.instructor_id === activeInstructorId)
-    : classes.filter((c) => !c.is_cancelled);
+  // Identificación estricta del estudio para el perfil Administrador (si falta, no incluye clases ajenas)
+  const adminStudioId = !isInstructor ? (currentUser?.studio_id || studio?.id || '') : '';
+
+  // Clases asignadas reales del profesor (solo activas, de su estudio; excluye fechas únicas pasadas)
+  // En Administrador: solo clases activas y no canceladas pertenecientes estrictamente a su estudio
+  const instructorAssignedClasses = isInstructor
+    ? activeInstructorId
+      ? classes.filter(
+          (c) =>
+            !c.is_cancelled &&
+            c.is_active !== false &&
+            c.instructor_id === activeInstructorId &&
+            (!activeStudioId || c.studio_id === activeStudioId) &&
+            (c.is_recurring ? true : Boolean(c.date && c.date.split('T')[0] >= todayStr))
+        )
+      : []
+    : adminStudioId
+      ? classes.filter(
+          (c) =>
+            !c.is_cancelled &&
+            c.is_active !== false &&
+            c.studio_id === adminStudioId
+        )
+      : [];
 
   const totalAssignedSlots = isInstructor
     ? instructorAssignedClasses.length
-    : classes.filter((c) => !c.is_cancelled).length;
+    : instructorAssignedClasses.length;
 
-  const assignedClassesIds = new Set(instructorAssignedClasses.map((c) => c.id));
-
-  // Clases válidas de hoy del profesor
-  const classesToday = instructorAssignedClasses.filter(
-    (c) => c.date === todayStr || c.day_of_week === new Date().getDay()
-  );
+  // Clases válidas de hoy (fecha Argentina, activas, no canceladas, diferenciando recurrentes vs fecha específica)
+  const classesToday = instructorAssignedClasses.filter((c) => doesClassOccurOnDate(c, todayStr));
   const classesTodayIds = new Set(classesToday.map((c) => c.id));
 
-  // Alumnos que han seleccionado algún turno de hoy para dicho profesor
-  const instructorTodayBookings = bookings.filter(
-    (b) =>
-      classesTodayIds.has(b.class_id) &&
-      (b.booking_date === todayStr || !b.booking_date) &&
-      b.status !== 'cancelled_by_user' &&
-      b.status !== 'cancelled_by_admin'
-  );
+  // Alumnos realmente inscriptos hoy para dicho profesor (excluye todas las cancelaciones y exige fecha exacta)
+  const instructorTodayBookings = isInstructor
+    ? bookings.filter(
+        (b) =>
+          classesTodayIds.has(b.class_id) &&
+          b.booking_date?.split('T')[0] === todayStr &&
+          isActiveBookingStatus(b.status)
+      )
+    : bookings.filter(
+        (b) =>
+          classesTodayIds.has(b.class_id) &&
+          (b.booking_date === todayStr || !b.booking_date) &&
+          b.status !== 'cancelled_by_user' &&
+          b.status !== 'cancelled_by_admin'
+      );
   // Alumnos únicos de hoy para dicho profesor
   const instructorTodayStudents = new Set(instructorTodayBookings.map((b) => b.student_id)).size;
 

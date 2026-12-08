@@ -12,8 +12,25 @@ interface ClassesViewProps {
 }
 
 export const ClassesView: React.FC<ClassesViewProps> = ({ onNavigate }) => {
-  const { getEnrichedClasses, activities, branches, profiles } = useStudioStore();
-  const classes = getEnrichedClasses();
+  const { getEnrichedClasses, activities, branches, profiles, currentRole, currentUser } = useStudioStore();
+  const isInstructor = currentRole === 'instructor';
+  const activeInstructor = isInstructor && currentUser?.role === 'instructor' ? currentUser : null;
+  const activeInstructorId = activeInstructor?.id || '';
+  const activeStudioId = activeInstructor?.studio_id || '';
+
+  const allEnrichedClasses = getEnrichedClasses();
+  const classes = isInstructor
+    ? activeInstructorId
+      ? allEnrichedClasses.filter(
+          (c) =>
+            !c.is_cancelled &&
+            c.is_active !== false &&
+            c.instructor_id === activeInstructorId &&
+            (!activeStudioId || c.studio_id === activeStudioId)
+        )
+      : []
+    : allEnrichedClasses;
+
   const instructors = profiles.filter(
     (p: any) => p.role === 'instructor' || p.role === 'admin' || p.is_instructor
   );
@@ -76,41 +93,45 @@ export const ClassesView: React.FC<ClassesViewProps> = ({ onNavigate }) => {
               </select>
             </div>
 
-            {/* Activity Filter (solo Pilates Reformer para esta sección) */}
-            <div className="flex items-center bg-white border border-slate-200 rounded-xl px-3 py-1.5 shadow-xs">
-              <Tag className="w-3.5 h-3.5 text-slate-400 mr-2" />
-              <select
-                value={selectedActivityId}
-                onChange={(e) => setSelectedActivityId(e.target.value)}
-                className="text-xs font-semibold text-slate-700 bg-transparent focus:outline-none"
-              >
-                <option value="">Todas las disciplinas</option>
-                {activities
-                  .filter((act) => act.name.toLowerCase().includes('pilates reformer'))
-                  .map((act) => (
-                    <option key={act.id} value={act.id}>
-                      {act.name}
+            {/* Activity Filter (solo Admin) */}
+            {!isInstructor && (
+              <div className="flex items-center bg-white border border-slate-200 rounded-xl px-3 py-1.5 shadow-xs">
+                <Tag className="w-3.5 h-3.5 text-slate-400 mr-2" />
+                <select
+                  value={selectedActivityId}
+                  onChange={(e) => setSelectedActivityId(e.target.value)}
+                  className="text-xs font-semibold text-slate-700 bg-transparent focus:outline-none"
+                >
+                  <option value="">Todas las disciplinas</option>
+                  {activities
+                    .filter((act) => act.name.toLowerCase().includes('pilates reformer'))
+                    .map((act) => (
+                      <option key={act.id} value={act.id}>
+                        {act.name}
+                      </option>
+                    ))}
+                </select>
+              </div>
+            )}
+
+            {/* Instructor Filter (solo Admin) */}
+            {!isInstructor && (
+              <div className="flex items-center bg-white border border-slate-200 rounded-xl px-3 py-1.5 shadow-xs">
+                <User className="w-3.5 h-3.5 text-slate-400 mr-2" />
+                <select
+                  value={selectedInstructorId}
+                  onChange={(e) => setSelectedInstructorId(e.target.value)}
+                  className="text-xs font-semibold text-slate-700 bg-transparent focus:outline-none"
+                >
+                  <option value="">Todos los profesores</option>
+                  {instructors.map((inst) => (
+                    <option key={inst.id} value={inst.id}>
+                      {inst.first_name} {inst.last_name}
                     </option>
                   ))}
-              </select>
-            </div>
-
-            {/* Instructor Filter */}
-            <div className="flex items-center bg-white border border-slate-200 rounded-xl px-3 py-1.5 shadow-xs">
-              <User className="w-3.5 h-3.5 text-slate-400 mr-2" />
-              <select
-                value={selectedInstructorId}
-                onChange={(e) => setSelectedInstructorId(e.target.value)}
-                className="text-xs font-semibold text-slate-700 bg-transparent focus:outline-none"
-              >
-                <option value="">Todos los profesores</option>
-                {instructors.map((inst) => (
-                  <option key={inst.id} value={inst.id}>
-                    {inst.first_name} {inst.last_name}
-                  </option>
-                ))}
-              </select>
-            </div>
+                </select>
+              </div>
+            )}
 
             {/* Help Button */}
             <button
@@ -131,13 +152,20 @@ export const ClassesView: React.FC<ClassesViewProps> = ({ onNavigate }) => {
           activities={activities}
           branches={branches}
           selectedBranchId={selectedBranchId}
-          selectedActivityId={selectedActivityId}
-          selectedInstructorId={selectedInstructorId}
+          selectedActivityId={isInstructor ? '' : selectedActivityId}
+          selectedInstructorId={isInstructor ? activeInstructorId : selectedInstructorId}
           onSelectClass={(cls, dateStr) => {
+            if (isInstructor) {
+              if (!activeInstructorId || cls.instructor_id !== activeInstructorId) return;
+              if (activeStudioId && cls.studio_id !== activeStudioId) return;
+            }
             setSelectedClass(cls);
             setSelectedClassDate(dateStr);
           }}
-          onCreateClass={() => setShowCreateModal(true)}
+          onCreateClass={() => {
+            if (isInstructor && !activeInstructorId) return;
+            setShowCreateModal(true);
+          }}
         />
 
         {/* Modals */}

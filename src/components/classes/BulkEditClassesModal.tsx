@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { X, Save, Layers } from 'lucide-react';
 import { useStudioStore } from '../../store/studioStore';
+import { getDayOfWeekFromISODate } from '../../utils/date';
 
 interface BulkEditClassesModalProps {
   selectedClassIds: string[];
@@ -10,7 +11,26 @@ interface BulkEditClassesModalProps {
 }
 
 export const BulkEditClassesModal: React.FC<BulkEditClassesModalProps> = ({ selectedClassIds, onClose, onSuccess }) => {
-  const { profiles, updateClassesBatch } = useStudioStore();
+  const { profiles, classes, updateClassesBatch, currentRole, currentUser } = useStudioStore();
+  const isInstructor = currentRole === 'instructor';
+  const activeInstructor = isInstructor && currentUser?.role === 'instructor' ? currentUser : null;
+  const activeInstructorId = activeInstructor?.id || '';
+  const activeStudioId = activeInstructor?.studio_id || '';
+
+  const effectiveClassIds = isInstructor
+    ? activeInstructorId
+      ? selectedClassIds.filter((id) => {
+          const cls = classes.find((c) => c.id === id);
+          return Boolean(
+            cls &&
+              !cls.is_cancelled &&
+              cls.is_active !== false &&
+              cls.instructor_id === activeInstructorId &&
+              (!activeStudioId || cls.studio_id === activeStudioId)
+          );
+        })
+      : []
+    : selectedClassIds;
 
   const [editData, setEditData] = useState({
     title: '',
@@ -22,25 +42,36 @@ export const BulkEditClassesModal: React.FC<BulkEditClassesModalProps> = ({ sele
   });
 
   const handleSave = () => {
+    if (isInstructor && effectiveClassIds.length === 0) {
+      onClose();
+      return;
+    }
+
     // Only send fields that have a value
     const dataToUpdate: any = {};
     if (editData.title.trim()) dataToUpdate.title = editData.title;
-    if (editData.instructor_id) dataToUpdate.instructor_id = editData.instructor_id;
+    if (!isInstructor && editData.instructor_id) dataToUpdate.instructor_id = editData.instructor_id;
     if (editData.max_capacity) dataToUpdate.max_capacity = Number(editData.max_capacity);
     if (editData.date) {
       dataToUpdate.date = editData.date;
-      const [y, m, d] = editData.date.split('-').map(Number);
-      const dateObj = new Date(y, m - 1, d);
-      dataToUpdate.day_of_week = dateObj.getDay();
+      if (isInstructor) {
+        dataToUpdate.day_of_week = getDayOfWeekFromISODate(editData.date);
+      } else {
+        const [y, m, d] = editData.date.split('-').map(Number);
+        const dateObj = new Date(y, m - 1, d);
+        dataToUpdate.day_of_week = dateObj.getDay();
+      }
     }
     if (editData.start_time) dataToUpdate.start_time = editData.start_time;
     if (editData.end_time) dataToUpdate.end_time = editData.end_time;
 
     if (Object.keys(dataToUpdate).length > 0) {
-      updateClassesBatch(selectedClassIds, dataToUpdate);
+      updateClassesBatch(effectiveClassIds, dataToUpdate);
     }
     onSuccess();
   };
+
+  if (isInstructor && effectiveClassIds.length === 0) return null;
 
   return createPortal(
     <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs animate-fade-in">
@@ -53,7 +84,7 @@ export const BulkEditClassesModal: React.FC<BulkEditClassesModalProps> = ({ sele
               <Layers className="w-5 h-5" />
               <span className="text-xs font-extrabold uppercase tracking-wider">Edición Masiva</span>
             </div>
-            <h3 className="text-xl font-extrabold text-slate-900">Editar {selectedClassIds.length} Clases</h3>
+            <h3 className="text-xl font-extrabold text-slate-900">Editar {effectiveClassIds.length} Clases</h3>
             <p className="text-xs text-slate-500 mt-1">
               Solo se actualizarán los campos que modifiques aquí. Los campos vacíos mantendrán su valor original.
             </p>
@@ -79,19 +110,21 @@ export const BulkEditClassesModal: React.FC<BulkEditClassesModalProps> = ({ sele
             />
           </div>
 
-          <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1">Profesor (Opcional)</label>
-            <select
-              value={editData.instructor_id}
-              onChange={(e) => setEditData({ ...editData, instructor_id: e.target.value })}
-              className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-brand-500"
-            >
-              <option value="">Sin Cambios...</option>
-              {profiles.filter(p => p.role === 'instructor' || p.is_instructor).map(p => (
-                <option key={p.id} value={p.id}>{p.first_name} {p.last_name}</option>
-              ))}
-            </select>
-          </div>
+          {!isInstructor && (
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">Profesor (Opcional)</label>
+              <select
+                value={editData.instructor_id}
+                onChange={(e) => setEditData({ ...editData, instructor_id: e.target.value })}
+                className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-brand-500"
+              >
+                <option value="">Sin Cambios...</option>
+                {profiles.filter(p => p.role === 'instructor' || p.is_instructor).map(p => (
+                  <option key={p.id} value={p.id}>{p.first_name} {p.last_name}</option>
+                ))}
+              </select>
+            </div>
+          )}
 
           <div className="grid grid-cols-2 gap-4">
             <div>
@@ -152,7 +185,7 @@ export const BulkEditClassesModal: React.FC<BulkEditClassesModalProps> = ({ sele
             className="px-4 py-2 bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold rounded-xl shadow-sm transition-colors flex items-center space-x-1.5"
           >
             <Save className="w-4 h-4" />
-            <span>Aplicar Cambios a {selectedClassIds.length} clases</span>
+            <span>Aplicar Cambios a {effectiveClassIds.length} clases</span>
           </button>
         </div>
 

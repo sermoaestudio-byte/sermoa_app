@@ -39,7 +39,9 @@ interface StudentsViewProps {
 const ITEMS_PER_PAGE = 10;
 
 export const StudentsView: React.FC<StudentsViewProps> = ({ onNavigate }) => {
-  const { profiles, studio, deleteStudent } = useStudioStore();
+  const { profiles, studio, deleteStudent, currentRole, currentUser } = useStudioStore();
+  const isInstructor = currentRole === 'instructor';
+  const activeStudioId = currentUser?.studio_id || studio?.id;
   const [activeTab, setActiveTab] = useState<'all' | 'active' | 'pending' | 'no_credits'>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
@@ -50,10 +52,31 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onNavigate }) => {
   const [showHelp, setShowHelp] = useState(false);
   const [paymentStudentId, setPaymentStudentId] = useState<string | null>(null);
 
-  const clients = profiles.filter((p) => p.role === 'client');
-  const pendingCount = clients.filter((p) => p.status === 'pending_approval').length;
+  const allClients = profiles.filter((p) => p.role === 'client');
+  // En perfil Profesor, excluir alumnos pendientes de aprobación y rechazados
+  const clients = isInstructor
+    ? allClients.filter(
+        (p) =>
+          p.status !== 'pending_approval' &&
+          p.status !== 'rejected' &&
+          (!activeStudioId || !p.studio_id || p.studio_id === activeStudioId)
+      )
+    : allClients;
+
+  const pendingCount = isInstructor
+    ? 0
+    : allClients.filter((p) => p.status === 'pending_approval').length;
   const activeCount = clients.filter((c) => c.status === 'active').length;
-  const noCreditsCount = clients.filter((p) => p.status === 'active' && (p.credits_balance ?? 0) <= 0).length;
+  const noCreditsCount = clients.filter(
+    (p) => p.status === 'active' && (p.credits_balance ?? 0) <= 0
+  ).length;
+
+  // Asegurar que el Profesor nunca permanezca en la pestaña de solicitudes pendientes
+  useEffect(() => {
+    if (isInstructor && activeTab === 'pending') {
+      setActiveTab('all');
+    }
+  }, [isInstructor, activeTab]);
 
   // Reset page when tab or search changes
   useEffect(() => {
@@ -113,7 +136,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onNavigate }) => {
         {/* CABECERA UNIFICADA & COHERENTE (Título, Acciones y Pestañas) */}
         {/* ============================================================== */}
         <div className="bg-white rounded-3xl p-5 sm:p-6 border border-[#E8D5B5] shadow-soft space-y-4">
-          
+
           {/* Fila 1: Título a la izquierda, Botones de acción a la derecha */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="flex items-start space-x-3">
@@ -132,10 +155,12 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onNavigate }) => {
                   <span>Operativa Diaria</span>
                 </div>
                 <h1 className="text-xl sm:text-2xl font-black text-[#44261B] tracking-tight">
-                  Gestión de Alumnos (CRM)
+                  Gestión de Alumnos
                 </h1>
                 <p className="text-xs text-[#A68D74] mt-0.5">
-                  Administra perfiles, cobros de packs, clases activas y solicitudes médicas
+                  {isInstructor
+                    ? 'Consulta perfiles y clases activas de alumnos habilitados'
+                    : 'Administra perfiles, clases activas y solicitudes médicas'}
                 </p>
               </div>
             </div>
@@ -151,13 +176,15 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onNavigate }) => {
                 <span>Ayuda</span>
               </button>
 
-              <button
-                onClick={() => setShowAddModal(true)}
-                className="inline-flex items-center space-x-2 px-4 py-2.5 bg-[#5E612B] hover:bg-[#44261B] text-[#F4E8D1] rounded-xl text-xs font-black shadow-xs transition-all cursor-pointer"
-              >
-                <UserPlus className="w-4 h-4" />
-                <span>Nuevo Alumno</span>
-              </button>
+              {!isInstructor && (
+                <button
+                  onClick={() => setShowAddModal(true)}
+                  className="inline-flex items-center space-x-2 px-4 py-2.5 bg-[#5E612B] hover:bg-[#44261B] text-[#F4E8D1] rounded-xl text-xs font-black shadow-xs transition-all cursor-pointer"
+                >
+                  <UserPlus className="w-4 h-4" />
+                  <span>Nuevo Alumno</span>
+                </button>
+              )}
             </div>
           </div>
 
@@ -165,49 +192,47 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onNavigate }) => {
           <div className="pt-2 border-t border-[#E8D5B5]/60 flex items-center gap-2 overflow-x-auto scrollbar-none pb-1">
             <button
               onClick={() => setActiveTab('all')}
-              className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer shrink-0 ${
-                activeTab === 'all'
-                  ? 'bg-[#44261B] text-white shadow-xs'
-                  : 'bg-[#FAF8F5] text-[#44261B] hover:bg-[#F4E8D1] border border-[#E8D5B5]'
-              }`}
+              className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer shrink-0 ${activeTab === 'all'
+                ? 'bg-[#44261B] text-white shadow-xs'
+                : 'bg-[#FAF8F5] text-[#44261B] hover:bg-[#F4E8D1] border border-[#E8D5B5]'
+                }`}
             >
               Todos ({clients.length})
             </button>
 
-            <button
-              onClick={() => setActiveTab('pending')}
-              className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all flex items-center space-x-1.5 cursor-pointer shrink-0 ${
-                activeTab === 'pending'
+            {!isInstructor && (
+              <button
+                onClick={() => setActiveTab('pending')}
+                className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all flex items-center space-x-1.5 cursor-pointer shrink-0 ${activeTab === 'pending'
                   ? 'bg-[#C18749] text-white shadow-xs'
                   : 'bg-[#FAF8F5] text-[#44261B] hover:bg-[#F4E8D1] border border-[#E8D5B5]'
-              }`}
-            >
-              <span>Solicitudes Pendientes</span>
-              {pendingCount > 0 && (
-                <span className="bg-[#FAF8F5] text-[#C18749] text-[10px] font-black px-1.5 py-0.2 rounded-full border border-[#C18749]/40">
-                  {pendingCount}
-                </span>
-              )}
-            </button>
+                  }`}
+              >
+                <span>Solicitudes Pendientes</span>
+                {pendingCount > 0 && (
+                  <span className="bg-[#FAF8F5] text-[#C18749] text-[10px] font-black px-1.5 py-0.2 rounded-full border border-[#C18749]/40">
+                    {pendingCount}
+                  </span>
+                )}
+              </button>
+            )}
 
             <button
               onClick={() => setActiveTab('active')}
-              className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer shrink-0 ${
-                activeTab === 'active'
-                  ? 'bg-[#5E612B] text-[#F4E8D1] shadow-xs'
-                  : 'bg-[#FAF8F5] text-[#44261B] hover:bg-[#F4E8D1] border border-[#E8D5B5]'
-              }`}
+              className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer shrink-0 ${activeTab === 'active'
+                ? 'bg-[#5E612B] text-[#F4E8D1] shadow-xs'
+                : 'bg-[#FAF8F5] text-[#44261B] hover:bg-[#F4E8D1] border border-[#E8D5B5]'
+                }`}
             >
               Activos ({activeCount})
             </button>
 
             <button
               onClick={() => setActiveTab('no_credits')}
-              className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all flex items-center space-x-1.5 cursor-pointer shrink-0 ${
-                activeTab === 'no_credits'
-                  ? 'bg-[#A68D74] text-white shadow-xs'
-                  : 'bg-[#FAF8F5] text-[#44261B] hover:bg-[#F4E8D1] border border-[#E8D5B5]'
-              }`}
+              className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all flex items-center space-x-1.5 cursor-pointer shrink-0 ${activeTab === 'no_credits'
+                ? 'bg-[#A68D74] text-white shadow-xs'
+                : 'bg-[#FAF8F5] text-[#44261B] hover:bg-[#F4E8D1] border border-[#E8D5B5]'
+                }`}
             >
               <span>Sin Clases Activas</span>
               {noCreditsCount > 0 && (
@@ -223,9 +248,9 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onNavigate }) => {
         {/* ============================================================== */}
         {/* CONTENIDO PRINCIPAL: SOLICITUDES PENDIENTES O TABLA CON PAGINACIÓN */}
         {/* ============================================================== */}
-        {activeTab === 'pending' ? (
+        {!isInstructor && activeTab === 'pending' ? (
           <StudentApprovalTab
-            pendingStudents={clients.filter((c) => c.status === 'pending_approval')}
+            pendingStudents={allClients.filter((c) => c.status === 'pending_approval')}
             onSelectStudent={(stu) => setSelectedStudent(stu)}
           />
         ) : (
@@ -268,18 +293,17 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onNavigate }) => {
               <table className="w-full text-left text-xs border-collapse">
                 <thead className="sticky top-0 z-10 bg-[#FAF8F5] text-[#A68D74] font-black uppercase text-[10px] tracking-wider border-b border-[#E8D5B5] shadow-xs">
                   <tr>
-                    <th className="px-6 py-3.5 bg-[#FAF8F5]">Alumno</th>
-                    <th className="px-6 py-3.5 bg-[#FAF8F5]">Contacto / WhatsApp</th>
-                    <th className="px-6 py-3.5 bg-[#FAF8F5]">Estado</th>
-                    <th className="px-6 py-3.5 bg-[#FAF8F5]">Clases Activas (Pagas)</th>
-                    <th className="px-6 py-3.5 bg-[#FAF8F5]">Ficha Médica</th>
-                    <th className="px-6 py-3.5 bg-[#FAF8F5] text-right">Acciones</th>
+                    <th className="px-6 py-3.5 bg-[#FAF8F5] w-[34%]">Alumno</th>
+                    <th className="px-6 py-3.5 bg-[#FAF8F5] w-[13%]">Estado</th>
+                    <th className="px-6 py-3.5 bg-[#FAF8F5] w-[19%]">Clases Activas (Pagas)</th>
+                    <th className="px-6 py-3.5 bg-[#FAF8F5] w-[16%]">Ficha Médica</th>
+                    <th className="px-6 py-3.5 bg-[#FAF8F5] w-[18%] text-right">Acciones</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#E8D5B5]/60 font-medium text-[#44261B]">
                   {paginatedClients.length === 0 ? (
                     <tr>
-                      <td colSpan={6} className="px-6 py-12 text-center text-[#A68D74]">
+                      <td colSpan={5} className="px-6 py-12 text-center text-[#A68D74]">
                         No se encontraron alumnos con los criterios de búsqueda seleccionados.
                       </td>
                     </tr>
@@ -309,21 +333,15 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onNavigate }) => {
                           </div>
                         </td>
 
-                        {/* Phone */}
-                        <td className="px-6 py-3.5 font-semibold text-[#44261B]">
-                          {student.phone}
-                        </td>
-
                         {/* Status */}
                         <td className="px-6 py-3.5">
                           <span
-                            className={`text-[10px] font-black px-2.5 py-0.5 rounded-full uppercase border ${
-                              student.status === 'active'
-                                ? 'bg-[#eaede7] text-[#5E612B] border-[#cadbcd]'
-                                : student.status === 'pending_approval'
+                            className={`text-[10px] font-black px-2.5 py-0.5 rounded-full uppercase border ${student.status === 'active'
+                              ? 'bg-[#eaede7] text-[#5E612B] border-[#cadbcd]'
+                              : student.status === 'pending_approval'
                                 ? 'bg-[#F4E8D1] text-[#C18749] border-[#E8D5B5]'
                                 : 'bg-[#FAF8F5] text-[#A68D74] border-[#E8D5B5]'
-                            }`}
+                              }`}
                           >
                             {student.status === 'active' ? 'Activo' : student.status === 'pending_approval' ? 'Pendiente' : student.status}
                           </span>
@@ -333,9 +351,8 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onNavigate }) => {
                         <td className="px-6 py-3.5">
                           <div>
                             <span
-                              className={`font-black text-xs sm:text-sm block leading-tight ${
-                                (student.credits_balance ?? 0) > 0 ? 'text-[#5E612B]' : 'text-[#A68D74]'
-                              }`}
+                              className={`font-black text-xs sm:text-sm block leading-tight ${(student.credits_balance ?? 0) > 0 ? 'text-[#5E612B]' : 'text-[#A68D74]'
+                                }`}
                             >
                               {student.credits_balance === 999
                                 ? 'Pase Libre'
@@ -356,13 +373,12 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onNavigate }) => {
                         {/* Medical */}
                         <td className="px-6 py-3.5">
                           <span
-                            className={`text-[11px] font-bold ${
-                              student.has_medical_certificate
-                                ? 'text-[#5E612B]'
-                                : student.medical_notes
+                            className={`text-[11px] font-bold ${student.has_medical_certificate
+                              ? 'text-[#5E612B]'
+                              : student.medical_notes
                                 ? 'text-[#B74E2A]'
                                 : 'text-[#A68D74]'
-                            }`}
+                              }`}
                           >
                             {student.has_medical_certificate ? '✅ Apto al día' : student.medical_notes ? '⚠️ Con nota médica' : 'Sin apto'}
                           </span>
@@ -371,45 +387,27 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onNavigate }) => {
                         {/* Actions */}
                         <td className="px-6 py-3.5 text-right" onClick={(e) => e.stopPropagation()}>
                           <div className="flex items-center justify-end space-x-1.5">
-                            {/* Registrar Cobro / Pago Directo */}
-                            <button
-                              onClick={() => setPaymentStudentId(student.id)}
-                              className="px-2.5 py-1.5 bg-[#5E612B] hover:bg-[#44261B] text-[#F4E8D1] font-black text-[11px] rounded-xl shadow-2xs transition-all flex items-center space-x-1 cursor-pointer"
-                              title="Registrar cobro / ingreso"
-                            >
-                              <DollarSign className="w-3.5 h-3.5" />
-                              <span>Cobrar</span>
-                            </button>
+                            {!isInstructor && (
+                              <>
+                                {/* Editar Alumno */}
+                                <button
+                                  onClick={() => setStudentToEdit(student)}
+                                  className="p-1.5 text-[#A68D74] hover:text-[#44261B] hover:bg-[#F4E8D1] rounded-xl transition-colors border border-[#E8D5B5] cursor-pointer"
+                                  title="Editar datos del alumno"
+                                >
+                                  <Edit2 className="w-3.5 h-3.5" />
+                                </button>
 
-                            {/* WhatsApp directo */}
-                            <button
-                              onClick={() => {
-                                const msg = `Hola ${student.first_name}, te escribimos de ${studio.name}.`;
-                                openWhatsApp(student.phone, msg);
-                              }}
-                              className="p-1.5 text-[#5E612B] hover:bg-[#F4E8D1] rounded-xl transition-colors border border-[#E8D5B5] cursor-pointer"
-                              title="WhatsApp directo"
-                            >
-                              <MessageCircle className="w-4 h-4" />
-                            </button>
-
-                            {/* Editar Alumno */}
-                            <button
-                              onClick={() => setStudentToEdit(student)}
-                              className="p-1.5 text-[#A68D74] hover:text-[#44261B] hover:bg-[#F4E8D1] rounded-xl transition-colors border border-[#E8D5B5] cursor-pointer"
-                              title="Editar datos del alumno"
-                            >
-                              <Edit2 className="w-3.5 h-3.5" />
-                            </button>
-
-                            {/* Eliminar Alumno */}
-                            <button
-                              onClick={() => setStudentToDelete(student)}
-                              className="p-1.5 text-[#A68D74] hover:text-[#B74E2A] hover:bg-[#B74E2A]/10 rounded-xl transition-colors border border-[#E8D5B5] cursor-pointer"
-                              title="Eliminar alumno"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
+                                {/* Eliminar Alumno */}
+                                <button
+                                  onClick={() => setStudentToDelete(student)}
+                                  className="p-1.5 text-[#A68D74] hover:text-[#B74E2A] hover:bg-[#B74E2A]/10 rounded-xl transition-colors border border-[#E8D5B5] cursor-pointer"
+                                  title="Eliminar alumno"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </>
+                            )}
 
                             {/* Ver Ficha Lateral */}
                             <button
@@ -451,11 +449,10 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onNavigate }) => {
                       <button
                         key={pageNum}
                         onClick={() => setCurrentPage(pageNum)}
-                        className={`w-8 h-8 rounded-xl text-xs font-black transition-all cursor-pointer flex items-center justify-center ${
-                          currentPage === pageNum
-                            ? 'bg-[#5E612B] text-[#F4E8D1] shadow-xs'
-                            : 'bg-white border border-[#E8D5B5] text-[#44261B] hover:bg-[#F4E8D1]'
-                        }`}
+                        className={`w-8 h-8 rounded-xl text-xs font-black transition-all cursor-pointer flex items-center justify-center ${currentPage === pageNum
+                          ? 'bg-[#5E612B] text-[#F4E8D1] shadow-xs'
+                          : 'bg-white border border-[#E8D5B5] text-[#44261B] hover:bg-[#F4E8D1]'
+                          }`}
                       >
                         {pageNum}
                       </button>
@@ -482,13 +479,13 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onNavigate }) => {
           <StudentDetailDrawer
             student={selectedStudent}
             onClose={() => setSelectedStudent(null)}
-            onOpenPayment={(stuId) => setPaymentStudentId(stuId)}
-            onEditStudent={(stu) => setStudentToEdit(stu)}
-            onDeleteStudent={(stu) => setStudentToDelete(stu)}
+            onOpenPayment={!isInstructor ? (stuId) => setPaymentStudentId(stuId) : undefined}
+            onEditStudent={!isInstructor ? (stu) => setStudentToEdit(stu) : undefined}
+            onDeleteStudent={!isInstructor ? (stu) => setStudentToDelete(stu) : undefined}
           />
         )}
 
-        {studentToEdit && (
+        {!isInstructor && studentToEdit && (
           <EditStudentModal
             student={studentToEdit}
             onClose={() => {
@@ -502,7 +499,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onNavigate }) => {
           />
         )}
 
-        {studentToDelete && (
+        {!isInstructor && studentToDelete && (
           <ConfirmDialog
             isOpen={!!studentToDelete}
             title="¿Eliminar Alumno del Sistema?"
@@ -521,7 +518,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({ onNavigate }) => {
           />
         )}
 
-        {showAddModal && (
+        {!isInstructor && showAddModal && (
           <AddStudentModal onClose={() => setShowAddModal(false)} />
         )}
 

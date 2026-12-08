@@ -85,7 +85,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onNavigate, onOpenQR
     setCopiedLink(true);
     setTimeout(() => setCopiedLink(false), 2500);
   };
-  const [activeTab, setActiveTab] = useState<'general' | 'branding' | 'whatsapp'>('general');
+  const [activeTab, setActiveTab] = useState<'general' | 'branding'>('general');
 
   // General & GPS State
   const [name, setName] = useState(studio.name);
@@ -157,7 +157,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onNavigate, onOpenQR
                 Configuración del Estudio
               </h1>
               <p className="text-xs text-slate-500 mt-0.5">
-                Personaliza la identidad visual, colores de marca, logo, reglas de reserva y mensajes de WhatsApp
+                Personaliza la identidad visual, colores de marca, logo y reglas de reserva
               </p>
             </div>
           </div>
@@ -355,22 +355,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onNavigate, onOpenQR
             <Palette className="w-3.5 h-3.5" />
             <span>Colores & Logo del Negocio</span>
           </button>
-
-          <button
-            onClick={() => setActiveTab('whatsapp')}
-            className={`px-4 py-2 rounded-xl text-xs font-extrabold transition-all shrink-0 flex items-center space-x-1.5 ${
-              activeTab === 'whatsapp'
-                ? 'bg-emerald-600 text-white shadow-sm'
-                : 'bg-white text-slate-600 hover:bg-slate-50 border border-slate-200'
-            }`}
-          >
-            <MessageCircle className="w-3.5 h-3.5" />
-            <span>Plantillas de WhatsApp</span>
-          </button>
         </div>
-
-        {/* Tab 1: WhatsApp */}
-        {activeTab === 'whatsapp' && <WhatsAppTemplatesTab />}
 
         {/* Tab 2: Colores & Logo (Branding) */}
         {activeTab === 'branding' && (

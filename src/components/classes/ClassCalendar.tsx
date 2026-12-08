@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Users,
   Clock,
@@ -18,10 +18,48 @@ import {
   ArrowRight
 } from 'lucide-react';
 import { ClassSchedule, Activity, Branch } from '../../types';
-import { getWeekDates, toISODateString, MONTHS_SPANISH } from '../../utils/date';
+import {
+  getWeekDates,
+  toISODateString,
+  MONTHS_SPANISH,
+  getTodayArgentinaISO,
+  getDayOfWeekFromISODate,
+  getArgentinaWeekDates,
+  addDaysToISODate,
+  doesClassOccurOnDate,
+} from '../../utils/date';
 import { useStudioStore } from '../../store/studioStore';
 import { BulkEditClassesModal } from './BulkEditClassesModal';
 import { useConfirm } from '../../contexts/ConfirmContext';
+
+/**
+ * Determina la fecha laboral inicial del profesor (Lunes a Viernes) en horario de Argentina.
+ * Si hoy es sábado o domingo, apunta al lunes de la próxima semana laboral sin alterar la fecha real.
+ */
+function getInstructorWorkdayDateStr(todayIso: string): string {
+  const dow = getDayOfWeekFromISODate(todayIso);
+  if (dow === 6) return addDaysToISODate(todayIso, 2);
+  if (dow === 0) return addDaysToISODate(todayIso, 1);
+  return todayIso;
+}
+
+/**
+ * Formatea el rango semanal contemplando mismo mes, cambio de mes y cambio de año.
+ */
+function formatWorkWeekRangeLabel(startIso: string, endIso: string): string {
+  const [sy, sm, sd] = startIso.split('-').map(Number);
+  const [ey, em, ed] = endIso.split('-').map(Number);
+  const startMonth = (MONTHS_SPANISH[sm - 1] || '').toLowerCase();
+  const endMonth = (MONTHS_SPANISH[em - 1] || '').toLowerCase();
+
+  if (sy !== ey) {
+    return `Semana del ${sd} de ${startMonth} de ${sy} al ${ed} de ${endMonth} de ${ey}`;
+  }
+  if (sm !== em) {
+    return `Semana del ${sd} de ${startMonth} al ${ed} de ${endMonth}`;
+  }
+  return `Semana del ${sd} al ${ed} de ${startMonth}`;
+}
 
 interface ClassCalendarProps {
   classes: any[];
@@ -68,26 +106,110 @@ export const ClassCalendar: React.FC<ClassCalendarProps> = ({
     }
   };
 
-  // Expanded days state for List View (by dateStr, default all expanded)
+  // Expanded days state for List View
+  // Instructor mantiene el comportamiento existente (collapsedDays); Admin usa acordeón (adminExpandedDayDate)
   const [collapsedDays, setCollapsedDays] = useState<Record<string, boolean>>({});
+  const [adminExpandedDayDate, setAdminExpandedDayDate] = useState<string | null>(() => {
+    const todayIso = getTodayArgentinaISO();
+    const initialRef = getInstructorWorkdayDateStr(todayIso);
+    const weekDays = getArgentinaWeekDates(initialRef).slice(0, 5);
+    return weekDays.some((d) => d.dateStr === todayIso) ? todayIso : null;
+  });
+
+  const getDefaultAdminExpandedDay = (weekRefDate: string): string | null => {
+    const todayIso = getTodayArgentinaISO();
+    const weekDays = getArgentinaWeekDates(weekRefDate).slice(0, 5);
+    return weekDays.some((d) => d.dateStr === todayIso) ? todayIso : null;
+  };
+
+  // Studio Store actions for bulk edit, DnD and role-aware data
+  const {
+    deleteClassesBatch,
+    updateClassesBatch,
+    updateClass,
+    profiles,
+    currentRole,
+    currentUser,
+    bookings,
+    waitlist,
+  } = useStudioStore();
+  const { confirm } = useConfirm();
+
+  const isInstructor = currentRole === 'instructor';
 
   const toggleDayCollapse = (dateStr: string) => {
+    if (!isInstructor) {
+      setAdminExpandedDayDate((prev) => (prev === dateStr ? null : dateStr));
+      return;
+    }
     setCollapsedDays((prev) => ({
       ...prev,
       [dateStr]: !prev[dateStr],
     }));
   };
+  const activeInstructor = isInstructor && currentUser?.role === 'instructor' ? currentUser : null;
+  const activeInstructorId = activeInstructor?.id || '';
+  const activeStudioId = activeInstructor?.studio_id || '';
+  const hasAuthenticatedInstructor = !isInstructor || Boolean(activeInstructorId);
 
-  // Date States
-  const [currentWeekDate, setCurrentWeekDate] = useState(new Date());
-  const [selectedDayIndex, setSelectedDayIndex] = useState<number>(new Date().getDay());
+  // Date States (fecha oficial de Argentina y semana laboral Lun–Vie para Admin y Profesor)
+  const [_legacyCurrentWeekDate] = useState(new Date());
+  const [instructorWeekRefDate, setInstructorWeekRefDate] = useState<string>(() =>
+    getInstructorWorkdayDateStr(getTodayArgentinaISO())
+  );
+  const [selectedDayIndex, setSelectedDayIndex] = useState<number>(() =>
+    getDayOfWeekFromISODate(getInstructorWorkdayDateStr(getTodayArgentinaISO()))
+  );
 
-  // Studio Store actions for bulk edit and DnD
-  const { deleteClassesBatch, updateClassesBatch, updateClass, profiles } = useStudioStore();
-  const { confirm } = useConfirm();
+  // Multi-select States
+  const [isMultiSelectMode, setIsMultiSelectMode] = useState(false);
+  const [selectedClassIds, setSelectedClassIds] = useState<string[]>([]);
+  const [showBulkEdit, setShowBulkEdit] = useState(false);
+
+  useEffect(() => {
+    if (isInstructor) {
+      const target = getInstructorWorkdayDateStr(getTodayArgentinaISO());
+      setInstructorWeekRefDate(target);
+      setSelectedDayIndex(getDayOfWeekFromISODate(target));
+      setIsMultiSelectMode(false);
+      setSelectedClassIds([]);
+    }
+  }, [isInstructor, activeInstructorId]);
+
+  const isOwnedByActiveInstructor = (cls: any): boolean => {
+    if (!isInstructor) return true;
+    return Boolean(
+      activeInstructorId &&
+        cls &&
+        cls.instructor_id === activeInstructorId &&
+        (!activeStudioId || cls.studio_id === activeStudioId)
+    );
+  };
+
+  // Filter classes by branch, activity and instructor
+  const filteredClasses = isInstructor
+    ? activeInstructorId
+      ? classes.filter((c) => {
+          if (c.is_cancelled || c.is_active === false) return false;
+          if (c.instructor_id !== activeInstructorId) return false;
+          if (activeStudioId && c.studio_id !== activeStudioId) return false;
+          if (selectedBranchId && c.branch_id !== selectedBranchId) return false;
+          return true;
+        })
+      : []
+    : classes.filter((c) => {
+        if (selectedBranchId && c.branch_id !== selectedBranchId) return false;
+        if (selectedActivityId && c.activity_id !== selectedActivityId) return false;
+        if (selectedInstructorId && c.instructor_id !== selectedInstructorId) return false;
+        return true;
+      });
 
   // Drag and Drop Handlers
   const handleDragStart = (e: React.DragEvent, cls: any, originalDateStr: string) => {
+    if (isInstructor && !isOwnedByActiveInstructor(cls)) {
+      e.preventDefault();
+      return;
+    }
     e.dataTransfer.setData('text/plain', JSON.stringify({ classId: cls.id, originalDateStr }));
   };
 
@@ -103,6 +225,40 @@ export const ClassCalendar: React.FC<ClassCalendarProps> = ({
       if (!data) return;
       const { classId, originalDateStr } = JSON.parse(data);
       if (originalDateStr === newDateStr) return;
+
+      if (isInstructor) {
+        if (!activeInstructorId) return;
+        const targetClass = filteredClasses.find((c) => c.id === classId);
+        if (!targetClass || !isOwnedByActiveInstructor(targetClass)) return;
+
+        const newDow = getDayOfWeekFromISODate(newDateStr);
+        if (targetClass.is_recurring && targetClass.day_of_week === newDow) return;
+
+        const hasBookingsOnOrigin = bookings.some(
+          (b) =>
+            b.class_id === classId &&
+            b.booking_date?.split('T')[0] === originalDateStr &&
+            (b.status === 'confirmed' || b.status === 'attended')
+        );
+        const confirmMessage = hasBookingsOnOrigin
+          ? 'Esta clase tiene alumnos inscriptos en la fecha original. Las reservas existentes no se trasladarán automáticamente. ¿Deseas mover la clase igualmente?'
+          : '¿Estás seguro de que deseas mover esta clase a la nueva fecha?';
+
+        const isConfirmed = await confirm(confirmMessage, {
+          title: 'Mover Clase',
+          type: 'warning',
+          confirmText: 'Mover Clase',
+        });
+
+        if (isConfirmed) {
+          if (targetClass.is_recurring) {
+            updateClass(classId, { day_of_week: newDow });
+          } else {
+            updateClass(classId, { date: newDateStr, day_of_week: newDow });
+          }
+        }
+        return;
+      }
 
       const isConfirmed = await confirm(`¿Estás seguro de que deseas mover esta clase a la nueva fecha?`, {
         title: 'Mover Clase',
@@ -124,18 +280,18 @@ export const ClassCalendar: React.FC<ClassCalendarProps> = ({
     }
   };
 
-  // Multi-select States
-  const [isMultiSelectMode, setIsMultiSelectMode] = useState(false);
-  const [selectedClassIds, setSelectedClassIds] = useState<string[]>([]);
-  const [showBulkEdit, setShowBulkEdit] = useState(false);
-
   const toggleClassSelection = (classId: string) => {
+    if (isInstructor) {
+      const targetClass = filteredClasses.find((c) => c.id === classId);
+      if (!targetClass || !isOwnedByActiveInstructor(targetClass)) return;
+    }
     setSelectedClassIds((prev) => 
       prev.includes(classId) ? prev.filter((id) => id !== classId) : [...prev, classId]
     );
   };
 
   const handleClassClick = (cls: any, dateStr: string) => {
+    if (isInstructor && !isOwnedByActiveInstructor(cls)) return;
     if (isMultiSelectMode) {
       toggleClassSelection(cls.id);
     } else {
@@ -143,44 +299,103 @@ export const ClassCalendar: React.FC<ClassCalendarProps> = ({
     }
   };
 
-  const weekDays = getWeekDates(currentWeekDate);
-  // Mon-Fri (1 to 5)
-  const workDays = weekDays.filter((wd) => {
-    const day = wd.date.getDay();
-    return day >= 1 && day <= 5;
-  });
+  const safeWeekRefDate =
+    typeof instructorWeekRefDate === 'string' && /^\d{4}-\d{2}-\d{2}/.test(instructorWeekRefDate)
+      ? instructorWeekRefDate
+      : getInstructorWorkdayDateStr(getTodayArgentinaISO());
 
-  // Navigation handlers
+  const displayWorkDays = getArgentinaWeekDates(safeWeekRefDate)
+    .slice(0, 5)
+    .map((d) => {
+      const [, mm] = d.dateStr.split('-').map(Number);
+      return {
+        dateStr: d.dateStr,
+        dayName: d.dayName,
+        dayNumber: d.dayNumber,
+        dayOfWeek: d.dayOfWeek,
+        monthName: MONTHS_SPANISH[mm - 1] || '',
+        isToday: d.isToday,
+      };
+    });
+
+  // Acordeón Lista (solo Admin): al cambiar de semana, abre solo hoy si pertenece a la semana visible; si no, todos contraídos
+  const currentWeekStartIso = displayWorkDays[0]?.dateStr || '';
+  useEffect(() => {
+    if (!isInstructor) {
+      setAdminExpandedDayDate(getDefaultAdminExpandedDay(safeWeekRefDate));
+    }
+  }, [isInstructor, currentWeekStartIso]);
+
+  // Navigation handlers (semana laboral Lun–Vie en horario oficial de Argentina)
   const handlePrevWeek = () => {
-    const d = new Date(currentWeekDate);
-    d.setDate(d.getDate() - 7);
-    setCurrentWeekDate(d);
+    setInstructorWeekRefDate((prev) =>
+      addDaysToISODate(
+        typeof prev === 'string' && /^\d{4}-\d{2}-\d{2}/.test(prev)
+          ? prev
+          : getInstructorWorkdayDateStr(getTodayArgentinaISO()),
+        -7
+      )
+    );
   };
 
   const handleNextWeek = () => {
-    const d = new Date(currentWeekDate);
-    d.setDate(d.getDate() + 7);
-    setCurrentWeekDate(d);
+    setInstructorWeekRefDate((prev) =>
+      addDaysToISODate(
+        typeof prev === 'string' && /^\d{4}-\d{2}-\d{2}/.test(prev)
+          ? prev
+          : getInstructorWorkdayDateStr(getTodayArgentinaISO()),
+        7
+      )
+    );
   };
 
   const handleToday = () => {
-    const now = new Date();
-    setCurrentWeekDate(now);
-    // If today is weekend (0=Sun or 6=Sat), default to Monday (1)
-    const todayDay = now.getDay();
-    const effectiveDay = todayDay >= 1 && todayDay <= 5 ? todayDay : 1;
-    setSelectedDayIndex(effectiveDay);
+    const target = getInstructorWorkdayDateStr(getTodayArgentinaISO());
+    setInstructorWeekRefDate(target);
+    setSelectedDayIndex(getDayOfWeekFromISODate(target));
+    if (!isInstructor) {
+      setAdminExpandedDayDate(getDefaultAdminExpandedDay(target));
+    }
   };
 
-  // Filter classes by branch, activity and instructor
-  const filteredClasses = classes.filter((c) => {
-    if (selectedBranchId && c.branch_id !== selectedBranchId) return false;
-    if (selectedActivityId && c.activity_id !== selectedActivityId) return false;
-    if (selectedInstructorId && c.instructor_id !== selectedInstructorId) return false;
+  const matchesDay = (c: any, wd: { dateStr: string; dayOfWeek: number }) => {
+    if (isInstructor) {
+      return doesClassOccurOnDate(c, wd.dateStr);
+    }
+    if (c.day_of_week !== wd.dayOfWeek) return false;
+    if (!c.is_recurring && c.date !== wd.dateStr) return false;
     return true;
-  });
+  };
 
-  const daysLabels = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
+  const getEnrolledCount = (cls: any, cellDateStr: string): number => {
+    if (isInstructor) {
+      return bookings.filter(
+        (b) =>
+          b.class_id === cls.id &&
+          b.booking_date?.split('T')[0] === cellDateStr &&
+          (b.status === 'confirmed' || b.status === 'attended')
+      ).length;
+    }
+    return (
+      cls.bookings?.filter(
+        (b: any) =>
+          (b.status === 'confirmed' || b.status === 'attended') &&
+          (b.booking_date === cellDateStr || !b.booking_date)
+      ).length || 0
+    );
+  };
+
+  const getWaitlistCount = (cls: any, cellDateStr: string): number => {
+    if (isInstructor) {
+      return waitlist.filter(
+        (w) =>
+          w.class_id === cls.id &&
+          (w.status === 'waiting' || w.status === 'pending_confirmation') &&
+          w.request_date?.split('T')[0] === cellDateStr
+      ).length;
+    }
+    return cls.waitlist?.length || 0;
+  };
 
   return (
     <div className="bg-white rounded-3xl border border-slate-200/80 shadow-soft overflow-hidden">
@@ -219,11 +434,13 @@ export const ClassCalendar: React.FC<ClassCalendarProps> = ({
           </div>
           
           <button
+            disabled={!hasAuthenticatedInstructor}
             onClick={() => {
+              if (!hasAuthenticatedInstructor) return;
               setIsMultiSelectMode(!isMultiSelectMode);
               if (isMultiSelectMode) setSelectedClassIds([]);
             }}
-            className={`hidden lg:flex items-center space-x-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all border ${
+            className={`hidden lg:flex items-center space-x-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all border disabled:opacity-50 disabled:cursor-not-allowed ${
               isMultiSelectMode 
                 ? 'bg-brand-50 border-brand-200 text-brand-700' 
                 : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
@@ -259,15 +476,23 @@ export const ClassCalendar: React.FC<ClassCalendarProps> = ({
             </button>
           </div>
           <span className="text-xs sm:text-sm font-extrabold text-slate-800">
-            Semana del {workDays[0]?.dayNumber} al {workDays[workDays.length - 1]?.dayNumber} de{' '}
-            {workDays[0]?.date.toLocaleString('es-ES', { month: 'long' })}
+            {displayWorkDays.length > 0
+              ? formatWorkWeekRangeLabel(
+                  displayWorkDays[0].dateStr,
+                  displayWorkDays[displayWorkDays.length - 1].dateStr
+                )
+              : ''}
           </span>
         </div>
 
         {/* Right: New Class Button */}
         <button
-          onClick={onCreateClass}
-          className="inline-flex items-center space-x-2 px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-extrabold shadow-sm transition-all shrink-0 self-start sm:self-auto"
+          disabled={!hasAuthenticatedInstructor}
+          onClick={() => {
+            if (!hasAuthenticatedInstructor) return;
+            onCreateClass();
+          }}
+          className="inline-flex items-center space-x-2 px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-extrabold shadow-sm transition-all shrink-0 self-start sm:self-auto"
         >
           <Plus className="w-4 h-4" />
           <span>Nueva Clase</span>
@@ -285,14 +510,38 @@ export const ClassCalendar: React.FC<ClassCalendarProps> = ({
           
           <div className="flex items-center gap-3 w-full sm:w-auto overflow-x-auto pb-1 sm:pb-0">
             <button
-              onClick={() => setShowBulkEdit(true)}
+              onClick={() => {
+                if (isInstructor && !activeInstructorId) return;
+                setShowBulkEdit(true);
+              }}
               className="px-4 py-1.5 bg-brand-600 hover:bg-brand-700 text-white rounded-xl text-xs font-bold transition-colors whitespace-nowrap flex items-center space-x-1"
             >
               <CheckCircle2 className="w-3.5 h-3.5" />
               <span>Editar Seleccionadas</span>
             </button>
             <button
-              onClick={() => {
+              onClick={async () => {
+                if (isInstructor) {
+                  if (!activeInstructorId) return;
+                  const safeIds = selectedClassIds.filter((id) =>
+                    filteredClasses.some((c) => c.id === id && isOwnedByActiveInstructor(c))
+                  );
+                  if (safeIds.length === 0) return;
+                  const isConfirmed = await confirm(
+                    `¿Estás seguro de que quieres eliminar ${safeIds.length} clases? Esta acción no se puede deshacer.`,
+                    {
+                      title: 'Eliminar Clases',
+                      type: 'danger',
+                      confirmText: 'Sí, Eliminar',
+                    }
+                  );
+                  if (isConfirmed) {
+                    deleteClassesBatch(safeIds);
+                    setIsMultiSelectMode(false);
+                    setSelectedClassIds([]);
+                  }
+                  return;
+                }
                 if (confirm(`¿Estás seguro de que quieres eliminar ${selectedClassIds.length} clases? Esta acción no se puede deshacer.`)) {
                   deleteClassesBatch(selectedClassIds);
                   setIsMultiSelectMode(false);
@@ -315,14 +564,10 @@ export const ClassCalendar: React.FC<ClassCalendarProps> = ({
           
           {/* Mobile Day Selector Tabs (Lunes a Viernes) */}
           <div className="flex md:hidden overflow-x-auto space-x-2 pb-4 mb-4 border-b border-slate-100 scrollbar-none">
-            {workDays.map((wd) => {
-              const dIndex = wd.date.getDay();
+            {displayWorkDays.map((wd) => {
+              const dIndex = wd.dayOfWeek;
               const isSelected = selectedDayIndex === dIndex;
-              const hasClasses = filteredClasses.some((c) => {
-                if (c.day_of_week !== dIndex) return false;
-                if (!c.is_recurring && c.date !== wd.dateStr) return false;
-                return true;
-              });
+              const hasClasses = filteredClasses.some((c) => matchesDay(c, wd));
 
               return (
                 <button
@@ -346,17 +591,13 @@ export const ClassCalendar: React.FC<ClassCalendarProps> = ({
 
           {/* Desktop 5-Column Grid (Lunes a Viernes) / Mobile Single Selected Day */}
           <div className="grid grid-cols-1 md:grid-cols-5 gap-3.5">
-            {workDays.map((wd) => {
-              const dIndex = wd.date.getDay();
+            {displayWorkDays.map((wd) => {
+              const dIndex = wd.dayOfWeek;
               const dayClasses = filteredClasses
-                .filter((c) => {
-                  if (c.day_of_week !== dIndex) return false;
-                  if (!c.is_recurring && c.date !== wd.dateStr) return false;
-                  return true;
-                })
+                .filter((c) => matchesDay(c, wd))
                 .sort((a, b) => a.start_time.localeCompare(b.start_time));
 
-              const isToday = toISODateString(new Date()) === wd.dateStr;
+              const isToday = wd.isToday;
               const isSelectedOnMobile = selectedDayIndex === dIndex;
 
               return (
@@ -387,13 +628,14 @@ export const ClassCalendar: React.FC<ClassCalendarProps> = ({
                     {dayClasses.length > 0 ? (
                       dayClasses.map((cls) => {
                         const cellDateStr = wd.dateStr;
-                        const enrolledCount = cls.bookings?.filter((b: any) => (b.status === 'confirmed' || b.status === 'attended') && (b.booking_date === cellDateStr || !b.booking_date)).length || 0;
+                        const enrolledCount = getEnrolledCount(cls, cellDateStr);
+                        const waitlistCount = getWaitlistCount(cls, cellDateStr);
                         const isFull = enrolledCount >= cls.max_capacity;
 
                         return (
                           <div
                             key={cls.id}
-                            draggable
+                            draggable={hasAuthenticatedInstructor}
                             onDragStart={(e) => handleDragStart(e, cls, cellDateStr)}
                             onClick={() => handleClassClick(cls, cellDateStr)}
                             className={`bg-white rounded-2xl p-3.5 border shadow-soft hover:shadow-soft-lg hover:border-brand-400 hover:-translate-y-0.5 transition-all duration-150 cursor-grab active:cursor-grabbing group text-left relative overflow-hidden ${
@@ -453,10 +695,10 @@ export const ClassCalendar: React.FC<ClassCalendarProps> = ({
                             </div>
 
                             {/* Waitlist Tag if present */}
-                            {cls.waitlist && cls.waitlist.length > 0 && (
+                            {waitlistCount > 0 && (
                               <div className="mt-2 pl-1 pt-1.5 border-t border-slate-100 flex items-center space-x-1 text-[10px] text-amber-700 font-bold">
                                 <AlertCircle className="w-3 h-3 text-amber-500" />
-                                <span>{cls.waitlist.length} en espera</span>
+                                <span>{waitlistCount} en espera</span>
                               </div>
                             )}
 
@@ -483,19 +725,16 @@ export const ClassCalendar: React.FC<ClassCalendarProps> = ({
       {/* ========================================================================= */}
       {viewMode === 'list' && (
         <div className="p-4 sm:p-6 animate-fade-in space-y-4">
-          {workDays.map((wd) => {
-            const dIndex = wd.date.getDay();
+          {displayWorkDays.map((wd) => {
             const dayClasses = filteredClasses
-              .filter((c) => {
-                if (c.day_of_week !== dIndex) return false;
-                if (!c.is_recurring && c.date !== wd.dateStr) return false;
-                return true;
-              })
+              .filter((c) => matchesDay(c, wd))
               .sort((a, b) => a.start_time.localeCompare(b.start_time));
 
-            const isToday = toISODateString(new Date()) === wd.dateStr;
-            const isCollapsed = !!collapsedDays[wd.dateStr];
-            const monthName = MONTHS_SPANISH[wd.date.getMonth()] || wd.date.toLocaleString('es-ES', { month: 'long' });
+            const isToday = wd.isToday;
+            const isCollapsed = !isInstructor
+              ? adminExpandedDayDate !== wd.dateStr
+              : !!collapsedDays[wd.dateStr];
+            const monthName = wd.monthName;
 
             return (
               <div
@@ -550,7 +789,8 @@ export const ClassCalendar: React.FC<ClassCalendarProps> = ({
                     {dayClasses.length > 0 ? (
                       dayClasses.map((cls) => {
                         const cellDateStr = wd.dateStr;
-                        const enrolledCount = cls.bookings?.filter((b: any) => (b.status === 'confirmed' || b.status === 'attended') && (b.booking_date === cellDateStr || !b.booking_date)).length || 0;
+                        const enrolledCount = getEnrolledCount(cls, cellDateStr);
+                        const waitlistCount = getWaitlistCount(cls, cellDateStr);
                         const isFull = enrolledCount >= cls.max_capacity;
 
                         return (
@@ -597,9 +837,9 @@ export const ClassCalendar: React.FC<ClassCalendarProps> = ({
                                 {cls.instructor ? `${cls.instructor.first_name} ${cls.instructor.last_name || ''}`.trim() : 'Sin profesor'}
                               </div>
 
-                              {cls.waitlist && cls.waitlist.length > 0 && (
+                              {waitlistCount > 0 && (
                                 <span className="text-[10px] font-bold text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full shrink-0">
-                                  {cls.waitlist.length} en espera
+                                  {waitlistCount} en espera
                                 </span>
                               )}
                             </div>
