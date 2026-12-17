@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { X, CheckCircle2, AlertCircle, Loader2, ShieldCheck, Sparkles, CreditCard } from 'lucide-react';
+import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import { X, CheckCircle2, AlertCircle, Loader2, ShieldCheck, Clock, ExternalLink } from 'lucide-react';
 import { initMercadoPago, Payment } from '@mercadopago/sdk-react';
 import confetti from 'canvas-confetti';
 import { supabase } from '../../lib/supabase';
@@ -15,6 +15,9 @@ interface MercadoPagoModalProps {
   onPaymentSuccess?: (creditsAdded: number) => void;
 }
 
+type PaymentSubmitHandler = React.ComponentProps<typeof Payment>['onSubmit'];
+type PaymentErrorHandler = NonNullable<React.ComponentProps<typeof Payment>['onError']>;
+
 export const MercadoPagoModal: React.FC<MercadoPagoModalProps> = ({
   isOpen,
   onClose,
@@ -29,12 +32,41 @@ export const MercadoPagoModal: React.FC<MercadoPagoModalProps> = ({
   const [purchaseId, setPurchaseId] = useState<string | null>(null);
   const [initPoint, setInitPoint] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [paymentStatus, setPaymentStatus] = useState<'idle' | 'processing' | 'approved' | 'rejected'>('idle');
+  const [paymentStatus, setPaymentStatus] = useState<'idle' | 'processing' | 'pending' | 'approved' | 'rejected'>('idle');
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [ticketUrl, setTicketUrl] = useState<string | null>(null);
 
   const onPaymentSuccessRef = useRef(onPaymentSuccess);
   onPaymentSuccessRef.current = onPaymentSuccess;
 
+  const purchaseIdRef = useRef<string | null>(null);
+  purchaseIdRef.current = purchaseId;
+
+  const packRef = useRef<CreditPack | null>(null);
+  packRef.current = pack;
+
+  const hasNotifiedSuccessRef = useRef(false);
   const lastFetchedPackIdRef = useRef<string | null>(null);
+
+  const notifyApproved = useCallback(() => {
+    setPaymentStatus('approved');
+    setStatusMessage(null);
+
+    if (hasNotifiedSuccessRef.current) return;
+    hasNotifiedSuccessRef.current = true;
+
+    try {
+      confetti({
+        particleCount: 80,
+        spread: 70,
+        origin: { y: 0.6 }
+      });
+    } catch (_) {}
+
+    if (onPaymentSuccessRef.current && packRef.current) {
+      onPaymentSuccessRef.current(packRef.current.credits_count);
+    }
+  }, []);
 
   // Inicializar Mercado Pago con la clave pública
   useEffect(() => {
@@ -56,8 +88,11 @@ export const MercadoPagoModal: React.FC<MercadoPagoModalProps> = ({
       setInitPoint(null);
       setErrorMsg(null);
       setPaymentStatus('idle');
+      setStatusMessage(null);
+      setTicketUrl(null);
       setLoadingPreference(true);
       lastFetchedPackIdRef.current = null;
+      hasNotifiedSuccessRef.current = false;
     }
   }, [isOpen]);
 
@@ -72,6 +107,9 @@ export const MercadoPagoModal: React.FC<MercadoPagoModalProps> = ({
     setLoadingPreference(true);
     setErrorMsg(null);
     setPaymentStatus('idle');
+    setStatusMessage(null);
+    setTicketUrl(null);
+    hasNotifiedSuccessRef.current = false;
 
     const createPreference = async () => {
       try {
@@ -104,9 +142,15 @@ export const MercadoPagoModal: React.FC<MercadoPagoModalProps> = ({
         }
 
         if (isMounted) {
+          const publicKey = import.meta.env.VITE_MERCADO_PAGO_PUBLIC_KEY || '';
+          const isSandboxKey = publicKey.startsWith('TEST-');
           setPreferenceId(data.preference_id);
           setPurchaseId(data.purchase_id);
-          setInitPoint(data.sandbox_init_point || data.init_point);
+          setInitPoint(
+            isSandboxKey
+              ? (data.sandbox_init_point || data.init_point)
+              : (data.init_point || data.sandbox_init_point)
+          );
           setLoadingPreference(false);
         }
       } catch (err: any) {
@@ -123,7 +167,7 @@ export const MercadoPagoModal: React.FC<MercadoPagoModalProps> = ({
     return () => {
       isMounted = false;
     };
-  }, [isOpen, packId, userId, preferenceId]);
+  }, [isOpen, packId, userId, preferenceId, userEmail, userName]);
 
   // Escuchar en tiempo real la confirmación del Webhook
   useEffect(() => {
@@ -142,17 +186,8 @@ export const MercadoPagoModal: React.FC<MercadoPagoModalProps> = ({
         (payload: any) => {
           const newStatus = payload.new.status;
           if (newStatus === 'paid') {
-            setPaymentStatus('approved');
-            confetti({
-              particleCount: 80,
-              spread: 70,
-              origin: { y: 0.6 }
-            });
-
-            if (onPaymentSuccessRef.current && pack) {
-              onPaymentSuccessRef.current(pack.credits_count);
-            }
-          } else if (newStatus === 'rejected') {
+            notifyApproved();
+          } else if (newStatus === 'rejected' || newStatus === 'cancelled') {
             setPaymentStatus('rejected');
           }
         }
@@ -162,7 +197,128 @@ export const MercadoPagoModal: React.FC<MercadoPagoModalProps> = ({
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [purchaseId, pack?.credits_count]);
+  }, [purchaseId, notifyApproved]);
+
+  // Memoizar props del Payment Brick para evitar desmontajes y reinicios en cada render
+  const brickInitialization = useMemo(() => {
+    if (!pack || !preferenceId) return null;
+    const trimmedName = (userName || '').trim();
+    const nameParts = trimmedName ? trimmedName.split(/\s+/) : [];
+    const firstName = nameParts[0];
+    const lastName = nameParts.length > 1 ? nameParts.slice(1).join(' ') : undefined;
+
+    return {
+      amount: Number(pack.price),
+      preferenceId,
+      payer: {
+        ...(userEmail ? { email: userEmail } : {}),
+        ...(firstName ? { firstName } : {}),
+        ...(lastName ? { lastName } : {}),
+      }
+    };
+  }, [pack?.price, preferenceId, userEmail, userName]);
+
+  const brickCustomization = useMemo(
+    () => ({
+      paymentMethods: {
+        creditCard: 'all' as const,
+        debitCard: 'all' as const,
+        ticket: 'all' as const,
+        mercadoPago: 'all' as const,
+      },
+      visual: {
+        style: {
+          theme: 'default' as const
+        }
+      }
+    }),
+    []
+  );
+
+  // Enviar pago con tarjeta / ticket al backend (POST /v1/payments)
+  const handleBrickSubmit: PaymentSubmitHandler = useCallback(
+    async ({ selectedPaymentMethod, formData }) => {
+      // Wallet / Mercado Crédito se procesan mediante la preferenceId de Mercado Pago
+      if (
+        selectedPaymentMethod === 'wallet_purchase' ||
+        selectedPaymentMethod === 'onboarding_credits' ||
+        !formData?.payment_method_id
+      ) {
+        setPaymentStatus('processing');
+        setStatusMessage('Estamos esperando la confirmación de Mercado Pago. Tus créditos se activarán automáticamente.');
+        return;
+      }
+
+      const activePurchaseId = purchaseIdRef.current;
+      if (!activePurchaseId) {
+        setStatusMessage('No se encontró la orden de compra activa. Cerrá el modal e intentá nuevamente.');
+        setPaymentStatus('rejected');
+        return;
+      }
+
+      setPaymentStatus('processing');
+      setStatusMessage('Procesando tu pago con Mercado Pago...');
+      setTicketUrl(null);
+
+      try {
+        const { data, error } = await supabase.functions.invoke('process-pack-payment', {
+          body: {
+            purchase_id: activePurchaseId,
+            selected_payment_method: selectedPaymentMethod,
+            form_data: formData
+          }
+        });
+
+        if (error || !data?.success) {
+          let detailedMsg = data?.error || data?.status_message;
+          if (error && (error as any).context) {
+            try {
+              const errBody = await (error as any).context.json();
+              detailedMsg =
+                errBody?.error ||
+                errBody?.details?.cause?.[0]?.description ||
+                errBody?.details?.message ||
+                errBody?.message ||
+                detailedMsg;
+            } catch (_) {}
+          }
+          setStatusMessage(
+            detailedMsg || 'No pudimos procesar tu pago. Verificá los datos de tu tarjeta o probá con otro medio de pago.'
+          );
+          setPaymentStatus('rejected');
+          return;
+        }
+
+        if (data.status === 'approved') {
+          notifyApproved();
+        } else if (data.status === 'in_process' || data.status === 'pending') {
+          setStatusMessage(
+            data.status_message ||
+              'Estamos procesando tu pago. Tus créditos se activarán automáticamente apenas Mercado Pago lo confirme.'
+          );
+          setTicketUrl(data.external_resource_url || null);
+          setPaymentStatus('pending');
+        } else {
+          setStatusMessage(
+            data.status_message ||
+              'Mercado Pago no pudo autorizar la transacción. Por favor intentá con otra tarjeta o con tu cuenta de Mercado Pago.'
+          );
+          setPaymentStatus('rejected');
+        }
+      } catch (err: any) {
+        console.error('Error al procesar el pago con tarjeta:', err);
+        setStatusMessage(
+          err?.message || 'Ocurrió un error de conexión al procesar el pago. Por favor intentá nuevamente.'
+        );
+        setPaymentStatus('rejected');
+      }
+    },
+    [notifyApproved]
+  );
+
+  const handleBrickError: PaymentErrorHandler = useCallback((error) => {
+    console.error('Error en Payment Brick:', error);
+  }, []);
 
   if (!isOpen || !pack) return null;
 
@@ -226,6 +382,35 @@ export const MercadoPagoModal: React.FC<MercadoPagoModalProps> = ({
                 Volver a la App y Reservar
               </button>
             </div>
+          ) : paymentStatus === 'pending' ? (
+            <div className="text-center py-8 animate-fade-in">
+              <div className="w-16 h-16 rounded-full bg-[#F4E8D1] text-[#C18749] flex items-center justify-center mx-auto mb-4 shadow-sm border border-[#E8D5B5]">
+                <Clock className="w-9 h-9" />
+              </div>
+              <h3 className="text-xl font-extrabold text-[#44261B] mb-2">
+                Pago pendiente de confirmación
+              </h3>
+              <p className="text-xs text-[#6B5744] leading-relaxed mb-6">
+                {statusMessage || 'Mercado Pago está procesando tu pago. Tus créditos se acreditarán automáticamente en cuanto se confirme.'}
+              </p>
+              {ticketUrl && (
+                <a
+                  href={ticketUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center justify-center space-x-2 w-full py-3.5 bg-[#5E612B] hover:bg-[#44261B] text-[#F4E8D1] text-xs font-extrabold rounded-2xl transition-all shadow-md mb-3"
+                >
+                  <span>Ver comprobante de pago</span>
+                  <ExternalLink className="w-4 h-4" />
+                </a>
+              )}
+              <button
+                onClick={onClose}
+                className="w-full py-3 bg-white hover:bg-[#F4E8D1]/50 text-[#44261B] border border-[#E8D5B5] text-xs font-bold rounded-2xl transition-all cursor-pointer"
+              >
+                Entendido, volver a la App
+              </button>
+            </div>
           ) : paymentStatus === 'rejected' ? (
             <div className="text-center py-8 animate-fade-in">
               <div className="w-16 h-16 rounded-full bg-rose-50 text-[#CB563C] flex items-center justify-center mx-auto mb-4 shadow-sm border border-rose-200">
@@ -235,10 +420,14 @@ export const MercadoPagoModal: React.FC<MercadoPagoModalProps> = ({
                 El pago no pudo ser procesado
               </h3>
               <p className="text-xs text-[#A68D74] leading-relaxed mb-6">
-                Mercado Pago no pudo autorizar la transacción. Por favor intenta con otro medio de pago.
+                {statusMessage || 'Mercado Pago no pudo autorizar la transacción. Por favor intenta con otro medio de pago.'}
               </p>
               <button
-                onClick={() => setPaymentStatus('idle')}
+                onClick={() => {
+                  setPaymentStatus('idle');
+                  setStatusMessage(null);
+                  setTicketUrl(null);
+                }}
                 className="w-full py-3.5 bg-[#44261B] hover:bg-[#5E612B] text-[#F4E8D1] text-xs font-extrabold rounded-2xl transition-all shadow-md cursor-pointer"
               >
                 Reintentar Pago
@@ -276,38 +465,22 @@ export const MercadoPagoModal: React.FC<MercadoPagoModalProps> = ({
                 Cerrar
               </button>
             </div>
-          ) : preferenceId ? (
+          ) : brickInitialization ? (
             <div className="space-y-4">
               {/* Contenedor del Payment Brick */}
-              <div id="paymentBrick_container" className="min-h-[280px]">
+              <div className="min-h-[280px]">
                 <Payment
-                  initialization={{ amount: Number(pack.price), preferenceId }}
-                  customization={{
-                    paymentMethods: {
-                      creditCard: 'all',
-                      debitCard: 'all',
-                      ticket: 'all',
-                      mercadoPago: 'all',
-                    },
-                    visual: {
-                      style: {
-                        theme: 'default'
-                      }
-                    }
-                  }}
-                  onSubmit={async () => {
-                    setPaymentStatus('processing');
-                  }}
-                  onError={(error) => {
-                    console.error('Error en Payment Brick:', error);
-                  }}
+                  initialization={brickInitialization}
+                  customization={brickCustomization}
+                  onSubmit={handleBrickSubmit}
+                  onError={handleBrickError}
                 />
               </div>
 
               {paymentStatus === 'processing' && (
                 <div className="p-4 bg-[#eaede7] rounded-2xl border border-[#cadbcd] text-[#5E612B] text-xs flex items-center space-x-3">
                   <Loader2 className="w-5 h-5 animate-spin shrink-0 text-[#5E612B]" />
-                  <span>Estamos esperando la confirmación de Mercado Pago. Tus créditos se activarán automáticamente.</span>
+                  <span>{statusMessage || 'Estamos esperando la confirmación de Mercado Pago. Tus créditos se activarán automáticamente.'}</span>
                 </div>
               )}
             </div>
