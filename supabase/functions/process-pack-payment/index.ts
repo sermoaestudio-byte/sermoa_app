@@ -48,7 +48,7 @@ serve(async (req) => {
   }
 
   try {
-    const { purchase_id, form_data, idempotency_key } = await req.json();
+    const { purchase_id, form_data, idempotency_key, device_id } = await req.json();
 
     if (!purchase_id || !form_data || !form_data.payment_method_id) {
       return new Response(
@@ -190,13 +190,18 @@ serve(async (req) => {
       idempotency_key ||
       (form_data.token ? `${purchase.id}-${form_data.token}` : `${purchase.id}-${crypto.randomUUID()}`);
 
+    const mpHeaders: Record<string, string> = {
+      'Authorization': `Bearer ${mpAccessToken}`,
+      'Content-Type': 'application/json',
+      'X-Idempotency-Key': mpIdempotencyKey
+    };
+    if (device_id) {
+      mpHeaders['X-meli-session-id'] = String(device_id);
+    }
+
     const mpRes = await fetch('https://api.mercadopago.com/v1/payments', {
       method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${mpAccessToken}`,
-        'Content-Type': 'application/json',
-        'X-Idempotency-Key': mpIdempotencyKey
-      },
+      headers: mpHeaders,
       body: JSON.stringify(paymentPayload)
     });
 

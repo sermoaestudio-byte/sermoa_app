@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
-import { X, CheckCircle2, AlertCircle, Loader2, ShieldCheck, Clock, ExternalLink } from 'lucide-react';
+import { X, CheckCircle2, AlertCircle, Loader2, ShieldCheck, Clock, ExternalLink, Smartphone } from 'lucide-react';
 import { initMercadoPago, Payment } from '@mercadopago/sdk-react';
 import confetti from 'canvas-confetti';
 import { supabase } from '../../lib/supabase';
@@ -199,6 +199,17 @@ export const MercadoPagoModal: React.FC<MercadoPagoModalProps> = ({
     };
   }, [purchaseId, notifyApproved]);
 
+  // Detectar celular y navegadores embebidos (Instagram/Facebook/TikTok)
+  const isMobile = useMemo(() => {
+    if (typeof navigator === 'undefined') return false;
+    return /Android|iPhone|iPad|iPod|webOS|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
+  }, []);
+
+  const isInAppBrowser = useMemo(() => {
+    if (typeof navigator === 'undefined') return false;
+    return /Instagram|FBAN|FBAV|TikTok/i.test(navigator.userAgent);
+  }, []);
+
   // Memoizar props del Payment Brick para evitar desmontajes y reinicios en cada render
   const brickInitialization = useMemo(() => {
     if (!pack || !preferenceId) return null;
@@ -209,14 +220,16 @@ export const MercadoPagoModal: React.FC<MercadoPagoModalProps> = ({
 
     return {
       amount: Number(pack.price),
-      preferenceId,
+      // En celular, Mercado Pago Wallet se abre con enlace directo para disparar la app nativa
+      ...(!isMobile ? { preferenceId } : {}),
       payer: {
+        entityType: 'individual' as const,
         ...(userEmail ? { email: userEmail } : {}),
         ...(firstName ? { firstName } : {}),
         ...(lastName ? { lastName } : {}),
       }
     };
-  }, [pack?.price, preferenceId, userEmail, userName]);
+  }, [pack?.price, preferenceId, userEmail, userName, isMobile]);
 
   const brickCustomization = useMemo(
     () => ({
@@ -224,7 +237,7 @@ export const MercadoPagoModal: React.FC<MercadoPagoModalProps> = ({
         creditCard: 'all' as const,
         debitCard: 'all' as const,
         ticket: 'all' as const,
-        mercadoPago: 'all' as const,
+        ...(!isMobile ? { mercadoPago: 'all' as const } : {}),
       },
       visual: {
         style: {
@@ -232,7 +245,7 @@ export const MercadoPagoModal: React.FC<MercadoPagoModalProps> = ({
         }
       }
     }),
-    []
+    [isMobile]
   );
 
   // Enviar pago con tarjeta / ticket al backend (POST /v1/payments)
@@ -261,11 +274,13 @@ export const MercadoPagoModal: React.FC<MercadoPagoModalProps> = ({
       setTicketUrl(null);
 
       try {
+        const deviceId = (window as any).MP_DEVICE_SESSION_ID || undefined;
         const { data, error } = await supabase.functions.invoke('process-pack-payment', {
           body: {
             purchase_id: activePurchaseId,
             selected_payment_method: selectedPaymentMethod,
-            form_data: formData
+            form_data: formData,
+            device_id: deviceId
           }
         });
 
@@ -450,11 +465,10 @@ export const MercadoPagoModal: React.FC<MercadoPagoModalProps> = ({
               {initPoint && (
                 <a
                   href={initPoint}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center justify-center w-full py-3 bg-[#5E612B] hover:bg-[#44261B] text-[#F4E8D1] text-xs font-bold rounded-2xl transition-all shadow-md mb-2"
+                  {...(!isMobile ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
+                  className="inline-flex items-center justify-center w-full py-3 bg-[#009EE3] hover:bg-[#0089C8] text-white text-xs font-bold rounded-2xl transition-all shadow-md mb-2"
                 >
-                  Continuar en la web de Mercado Pago
+                  {isMobile ? 'Abrir en la app de Mercado Pago' : 'Continuar en la web de Mercado Pago'}
                 </a>
               )}
 
@@ -467,6 +481,40 @@ export const MercadoPagoModal: React.FC<MercadoPagoModalProps> = ({
             </div>
           ) : brickInitialization ? (
             <div className="space-y-4">
+              {/* En celular: enlace directo en la misma pestaña para que Android/iOS abran la app oficial de Mercado Pago */}
+              {isMobile && initPoint && (
+                <div className="space-y-3">
+                  <a
+                    href={initPoint}
+                    className="flex items-center justify-center space-x-2.5 w-full py-3.5 px-4 bg-[#009EE3] hover:bg-[#0089C8] active:scale-[0.99] text-white rounded-2xl transition-all shadow-md"
+                  >
+                    <Smartphone className="w-5 h-5 shrink-0" />
+                    <div className="text-left">
+                      <div className="text-sm font-extrabold leading-tight">
+                        Pagar con la app de Mercado Pago
+                      </div>
+                      <div className="text-[11px] text-white/90 font-medium">
+                        Dinero en cuenta, Mercado Crédito o tarjetas guardadas
+                      </div>
+                    </div>
+                  </a>
+
+                  {isInAppBrowser && (
+                    <p className="text-[11px] text-[#A68D74] text-center leading-snug px-2">
+                      Si no se abre la app automáticamente, tocá los tres puntos arriba y elegí <strong>Abrir en Chrome / Safari</strong>.
+                    </p>
+                  )}
+
+                  <div className="flex items-center gap-3 pt-1">
+                    <div className="h-px flex-1 bg-[#E8D5B5]" />
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-[#A68D74]">
+                      o pagá con tarjeta aquí
+                    </span>
+                    <div className="h-px flex-1 bg-[#E8D5B5]" />
+                  </div>
+                </div>
+              )}
+
               {/* Contenedor del Payment Brick */}
               <div className="min-h-[280px]">
                 <Payment
